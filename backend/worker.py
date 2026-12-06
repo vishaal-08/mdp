@@ -1,0 +1,153 @@
+"""Bridge stored Shadow windows to the teammate's existing FastAPI service."""
+import argparse
+import json
+import math
+import os
+import time
+from pathlib import Path
+
+import httpx
+
+from .main import timestamp
+
+CHANNELS = {
+    "BVP": ("ppg", "ppg_ir_counts", "ppg_hz"),
+    "ACC": ("acc", "acc_g", "acc_hz"),
+    "TEMP": ("temp", "skin_temp_c", "temp_hz"),
+    "EDA": ("eda", "eda_us", "eda_hz"),
+}
+
+
+def prepare(batches):
+    if not batches:
+        raise ValueError("No batches")
+    rates = batches[0]["rates"]
+    signals = {"sampling_rates": {}}
+    for name, (quality, field, rate) in CHANNELS.items():
+        if rate not in rates:
+            return None, "model_unavailable"
+        signals["sampling_rates"][name] = rates[rate]
+        if any(batch.get(field) is None for batch in batches):
+            return None, "missing_signal"
+        if any(batch["quality"].get(quality) != "ok" for batch in batches):
+            return None, "low_signal_quality"
+        signals[name] = [sample for batch in batches for sample in batch[field]]
+    return signals, None
+
+
+def request_json(client, method, path, **kwargs):
+    response = client.request(method, path, **kwargs)
+    response.raise_for_status()
+    return response.json()
+
+
+def prediction_for(detail, ml, version, threshold):
+    window = detail["window"]
+    signals, reason = prepare(detail["batches"])
+    scores = dict(label=None, stress_probability=None, confidence=None, decision_threshold=None)
+    if signals is not None:
+        response = ml.post("/predict", json={
+            "user_id": window["user_id"], "signals": signals,
+            "threshold": threshold, "rolling_ema_alpha": 0.0,
+        })
+        if response.status_code == 404 and str(response.json().get("detail", "")).startswith(
+            "No calibrated baseline found"
+        ):
+            reason = "calibration_required"
+        else:
+            response.raise_for_status()
+            rows = response.json()["windows"]
+            if len(rows) != 1 or (rows[0]["start_sec"], rows[0]["end_sec"]) != (0, 60):
+                raise ValueError("The upstream model must return one 60-second result per Shadow window")
+            row = rows[0]
+            prob = row["stress_prob"]
+            if not isinstance(prob, (int, float)) or not math.isfinite(prob) or not 0 <= prob <= 1:
+                raise ValueError("Invalid upstream probability")
+            if row["is_high_motion"]:
+                reason = "high_motion"
+            else:
+                stress = prob >= threshold
+                scores.update(label="stress" if stress else "non_stress", stress_probability=prob,
+                              confidence=prob if stress else 1 - prob, decision_threshold=threshold)
+    return dict(scores, window_id=window["window_id"], model_version=version,
+                status="skipped" if reason else "scored", reason=reason, predicted_at=timestamp())
+
+
+def save_state(path, state):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_suffix(".tmp")
+    with scratch.open("w", encoding="utf-8") as handle:
+        json.dump(state, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    scratch.replace(path)
+
+
+def process_next(shadow, ml, path, version, threshold):
+    state = json.loads(path.read_text()) if path.exists() else {}
+    if state.get("version", version) != version:
+        raise ValueError("Use a separate checkpoint for each model version")
+    if "pending" not in state:
+        params = {"purpose": "monitoring", "limit": 1}
+        if state.get("cursor"):
+            params["cursor"] = state["cursor"]
+        page = request_json(shadow, "GET", "/ml/windows", params=params)
+        if not page["items"]:
+            return False
+        window_id = page["items"][0]["window_id"]
+        detail = request_json(shadow, "GET", f"/ml/windows/{window_id}")
+        state.update(version=version, next_cursor=page["next_cursor"],
+                     pending=prediction_for(detail, ml, version, threshold))
+        save_state(path, state)
+    request_json(shadow, "POST", "/ml/predictions", json=state["pending"])
+    save_state(path, {"version": version, "cursor": state["next_cursor"]})
+    return True
+
+
+def calibrate(shadow, ml, window_ids):
+    details = [request_json(shadow, "GET", f"/ml/windows/{window_id}") for window_id in window_ids]
+    details.sort(key=lambda detail: detail["window"]["start_at"])
+    windows = [detail["window"] for detail in details]
+    if (len({w["session_id"] for w in windows}) != 1
+            or any(w["purpose"] != "calibration" for w in windows)
+            or any(a["end_at"] != b["start_at"] for a, b in zip(windows, windows[1:]))):
+        raise ValueError("Use three consecutive non-overlapping resting windows from one session")
+    signals, reason = prepare([batch for detail in details for batch in detail["batches"]])
+    if reason:
+        raise ValueError(f"Calibration data unavailable: {reason}")
+    return request_json(ml, "POST", "/calibrate", json={"user_id": windows[0]["user_id"], "signals": signals})
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--once", action="store_true", help="Drain the current monitoring backlog and exit")
+    parser.add_argument("--calibrate", nargs=3, metavar="WINDOW_ID")
+    args = parser.parse_args()
+    version = os.environ.get("SHADOW_MODEL_VERSION", "stress-ml-67e4226-v1")
+    threshold = float(os.environ.get("SHADOW_ML_THRESHOLD", "0.5"))
+    if not 0 <= threshold <= 1:
+        parser.error("SHADOW_ML_THRESHOLD must be in [0,1]")
+    path = Path(os.environ.get("SHADOW_WORKER_STATE", "shadow-worker.json"))
+    with (
+        httpx.Client(base_url=os.environ.get("SHADOW_URL", "http://127.0.0.1:8000").rstrip("/") + "/api/v1",
+                     headers={"Authorization": "Bearer " + os.environ["SHADOW_ML_TOKEN"]}, timeout=20) as shadow,
+        httpx.Client(base_url=os.environ.get("STRESS_ML_URL", "http://127.0.0.1:8001"), timeout=30) as ml,
+    ):
+        if args.calibrate:
+            print(calibrate(shadow, ml, args.calibrate))
+            return
+        while True:
+            try:
+                if process_next(shadow, ml, path, version, threshold):
+                    continue
+            except httpx.HTTPError as exc:
+                if args.once or isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (429, 500, 502, 503, 504):
+                    raise
+                print(f"Worker retry after {type(exc).__name__}", flush=True)
+            if args.once:
+                return
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    main()

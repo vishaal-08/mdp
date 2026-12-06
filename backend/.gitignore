@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+*.sqlite3*
+.venv/
+
+shadow-worker.json
+shadow-worker.tmp

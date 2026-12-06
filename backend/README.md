@@ -1,0 +1,86 @@
+# Shadow ESP32 to stress-ML bridge
+
+The ESP32 pushes ten-second JSON batches over HTTP to Shadow, directly or through Android. Shadow stores immutable batches in SQLite. A separate worker polls Shadow for 60-second windows and calls the teammate’s private ML API. The worker submits a prediction or skip to Shadow, which stores it with the window ID. The worker and ESP32 never open SQLite.
+
+This is a single-device pilot. Its API implements ingest, ML window listing and details, prediction writes, device listing and the latest dashboard snapshot. Historical dashboard and user feedback endpoints in the handover design are outside this bridge. The existing Shadow ESP-IDF BLE service emits stress events. An ESP32 HTTP uploader or Android raw-sample relay must send batches using the endpoint below.
+
+## Start the backend
+
+From the MDP repository root, install `backend/requirements.txt` in an isolated Python environment. Use the same backend environment for the worker.
+
+```sh
+python -m pip install -r backend/requirements.txt
+export SHADOW_DEVICE_ID="$(python -c 'import uuid; print(uuid.uuid4())')"
+export SHADOW_USER_ID="$(python -c 'import uuid; print(uuid.uuid4())')"
+export SHADOW_DEVICE_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export SHADOW_ML_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export SHADOW_USER_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export SHADOW_DB="$PWD/backend/shadow.sqlite3"
+export SHADOW_WORKER_STATE="$PWD/backend/shadow-worker.json"
+export SHADOW_SOURCE=wearable
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Keep these settings stable across restarts and share only the relevant bearer token with each client. Set `SHADOW_SOURCE=synthetic` with a separate database, IDs and credentials for integration fixtures. The DB binds to its configured identity at startup. For a physical device, use a backend URL reachable from the ESP32 or Android gateway and terminate HTTPS at the backend host or reverse proxy. The loopback URL is only for local tests.
+
+## Start the unmodified ML service and the worker
+
+From the teammate’s checkout and its own Python environment:
+
+```sh
+export STRESS_USER_MODELS_DIR=/path/to/private/runtime/models
+python -m uvicorn src.api:app --host 127.0.0.1 --port 8001
+```
+
+From the MDP checkout, in another terminal with the same backend settings:
+
+```sh
+export STRESS_ML_URL=http://127.0.0.1:8001
+python -m backend.worker
+```
+
+Run one instance per checkpoint file. The worker retries transient failures. It persists the exact result before submitting it, so a restart after an ambiguous response can replay it. Use a new model version and new checkpoint when changing threshold, calibration or artifact identity. For a compatible four-stream device, calibrate first with three contiguous, non-overlapping 60-second windows from a single capture session tagged `calibration`:
+
+```sh
+python -m backend.worker --calibrate WINDOW_ID_0 WINDOW_ID_60 WINDOW_ID_120
+```
+
+Use `GET /api/v1/ml/windows?purpose=calibration&session_id=SESSION_UUID` with the ML token to find those IDs.
+
+## Send a batch
+
+`POST /api/v1/devices/{device_id}/batches`, with the device bearer token and JSON. For example, save this as `batch.json`, replace the session UUID and anchor with fresh values, then send it with `python -m backend.send_batch batch.json`. This example demonstrates an unavailable raw capture. Real available channels contain exactly ten seconds of samples at their declared rates.
+
+```json
+{
+  "session_id": "6503912a-7371-4bfc-8d96-739286bdce55",
+  "session_started_at": "2026-01-01T12:00:00Z",
+  "purpose": "monitoring",
+  "source": "wearable",
+  "sequence": 0,
+  "rates": {"ppg_hz": 100, "acc_hz": 50, "temp_hz": 1},
+  "quality": {"ppg": "unavailable", "acc": "unavailable", "temp": "unavailable", "heart_rate": "ok"},
+  "ppg_ir_counts": null,
+  "acc_g": null,
+  "skin_temp_c": null,
+  "heart_rate_bpm": 72
+}
+```
+
+Use UTC capture time, monotonically increasing sequence within a session, raw IR counts, raw XYZ acceleration in g, skin temperature in °C and optional processed BPM. The same POST from a gateway or ESP32 returns 201 on creation and 200 on an exact replay. A changed batch at the same sequence returns 409. Batches can arrive out of order. Confirm the latest reading and prediction with:
+
+```sh
+curl -fsS "http://127.0.0.1:8000/api/v1/devices/$SHADOW_DEVICE_ID/latest" -H "Authorization: Bearer $SHADOW_USER_TOKEN"
+```
+
+The current upstream model requires EDA. The three-sensor wearable profile saves data and records an explicit skip, keeping the original samples intact. The opt-in `SHADOW_ENABLE_EDA=1` compatibility profile accepts real EDA in `eda_us` with `rates.eda_hz` and `quality.eda`; it is also usable in an isolated synthetic test. No EDA hardware is required to exercise the three-sensor path. The four-channel path maps samples to the existing service’s BVP, ACC, TEMP and EDA inputs and passes through declared rates. Accuracy with MAX30102 ADC units and your device configuration still needs real wearable validation.
+
+## Verify the bridge
+
+Install pytest in the backend environment and run:
+
+```sh
+STRESS_ML_TEST_REPO=/path/to/stress-ml-pipeline python -m pytest -q backend/tests
+```
+
+The upstream test needs the ML dependencies importable in the test environment. It uses the checkout’s artifact and a private temporary personalization directory. The synthetic four-channel path checks calibration and prediction through the actual upstream FastAPI app. The three-channel path verifies an explicit skip without making a request to upstream.
