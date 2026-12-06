@@ -1,6 +1,6 @@
-# ESP32 and Android gateway integration
+# ESP guy handoff
 
-Proposed v1 contract. The sender posts one immutable 10-second batch to `POST /api/v1/devices/{device_id}/batches` with `Authorization: Bearer <device-token>` and `Content-Type: application/json`. An Android gateway may relay records from the ESP32 with the same device identity, capture clock and sequence. Use HTTPS outside localhost. The backend provisions the device UUID, its assigned user, source and token. The sender never supplies a user ID. A gateway credential is scoped to one registered device.
+Your job is to collect four synchronized sensor streams and push one batch every 10 seconds. Use direct Wi-Fi first. Android can relay the same payload later. The sender posts one immutable 10-second batch to `POST /api/v1/devices/{device_id}/batches` with `Authorization: Bearer <device-token>` and `Content-Type: application/json`. An Android gateway may relay records from the ESP32 with the same device identity, capture clock and sequence. Use HTTPS outside localhost. The backend provisions the device UUID, its assigned user, source and token. The sender never supplies a user ID. A gateway credential is scoped to one registered device.
 
 | Request field | Type and meaning |
 | --- | --- |
@@ -22,11 +22,11 @@ Slot start = session anchor + sequence × 10 seconds. End is exclusive. Sample i
 
 ### Proposed hardware profile
 
-Collect PPG at **100 Hz**, ACC at **50 Hz**, temperature at **1 Hz**, and upload every **10 seconds**. These are proposed capture settings, pending a bench check. The teammate’s WESAD reference uses 64 Hz BVP, 32 Hz ACC, 4 Hz temperature and 4 Hz EDA. The backend accepts declared rates within OpenAPI bounds and does not resample. Confirm effective FIFO rate, clipping/contact flags, accelerometer scale, clock alignment and temperature placement with firmware. Confirm supported device rates, signal mapping and any resampling with ML. A 60-second prospective window at the proposed profile contains 6,000 PPG, 3,000 XYZ and 60 temperature samples.
+Start with PPG at **100 Hz** (1,000 samples per batch), ACC at **50 Hz** (500 XYZ triples), MLX90614 object temperature at **1 Hz** (10 values), and GSR at **4 Hz** (40 values in µS). Upload every **10 seconds**. Confirm the effective rates on the actual board and send those measured rates as the declared integer capture rates after agreeing on them with ML. These are proposed capture settings, pending a bench check. The teammate’s WESAD reference uses 64 Hz BVP, 32 Hz ACC, 4 Hz temperature and 4 Hz EDA. The backend accepts declared rates within OpenAPI bounds and does not resample. Confirm effective FIFO rate, clipping/contact flags, accelerometer scale, clock alignment and temperature placement with firmware. Confirm supported device rates, signal mapping and any resampling with ML. A 60-second prospective window at the proposed profile contains 6,000 PPG, 3,000 XYZ and 60 temperature samples.
 
 ### Request and receipt
 
-Complete legacy-free synthetic example with only display heart rate available. A complete synthetic waveform batch generator is in the [bridge integration test](../backend/tests/test_bridge.py).
+Complete legacy-free synthetic example with only display heart rate available. A complete synthetic waveform batch generator is in the [bridge integration test](backend/tests/test_bridge.py).
 ```json
 {
   "session_id": "00000000-0000-4000-8000-000000000003",
@@ -65,14 +65,29 @@ Complete legacy-free synthetic example with only display heart rate available. A
 
 An exact retry returns `200 OK`, the original receipt identifiers and timestamp, and `duplicate: true`. Deduplication key is device + session + sequence. A different semantic payload for that key or a conflicting session definition returns `409`. The server accepts out-of-order arrival. A timeout after commit can be recovered by replaying the same body.
 
-Save the request above as `batch.json` and use a provisioned synthetic device in the test environment. For a fresh run, use a new session UUID and a current UTC anchor at least 60 seconds in the past.
+Save the request above as `batch.json` and use a provisioned synthetic device in the test environment. For a manual replay, use a new session UUID and a current UTC anchor at least 60 seconds in the past. Set `$BASE` to the backend’s ESP-reachable URL and `$DEVICE_ID` to the provisioned UUID. The ESP32 uses the server’s network address. `127.0.0.1` on the ESP32 refers to the ESP32 itself.
 ```sh
-curl -i -X POST "$BASE/api/v1/devices/00000000-0000-4000-8000-000000000001/batches"   -H "Authorization: Bearer $DEVICE_TOKEN"   -H 'Content-Type: application/json' --data-binary @batch.json
+curl -i -X POST "$BASE/api/v1/devices/$DEVICE_ID/batches"   -H "Authorization: Bearer $DEVICE_TOKEN"   -H 'Content-Type: application/json' --data-binary @batch.json
 ```
 Retry connection failures, timeouts, 429 and 5xx with capped exponential backoff and jitter, honoring `Retry-After` when provided. Persist a bounded FIFO queue across reconnects, keep original sequences, and surface dropped slots locally. Stop retrying 400/403/404/409/413/422; for 401 repair provisioning before replay. First integration checks are POST twice (201 then 200), alter one value and replay (409), truncate a raw array (422), and present a token for another device (404). Maximum request body is 128 KiB.
 
 Shadow reference only. Its [main_realtime.c](https://github.com/ashiduDissanayake/Shadow/blob/307a2dd/shadow-firmware/main/main_realtime.c) performs on-device extraction and BLE, with GSR and mock temperature. This HTTP sender contract is proposed for the college hardware.
 
-### Opt-in four-channel compatibility profile
+### GSR and the four-channel profile
 
-The implemented pilot defaults to the three-sensor contract above. For an EDA-capable bench device or an isolated synthetic fixture, the backend can opt in with `SHADOW_ENABLE_EDA=1`. Only that profile accepts optional `rates.eda_hz` (1–32 Hz), `quality.eda`, and `eda_us` (microsiemens). Use the same quality and count rules as other raw channels. This lets the bridge exercise the unchanged four-channel ML service. The target wearable keeps this option disabled. The [bridge runbook](../backend/README.md) describes the currently implemented routes.
+Ask the backend owner to set `SHADOW_ENABLE_EDA=1` before uploading from our GSR-equipped wearable. Add these three fields to every batch in a four-channel session:
+
+| Field | What to send |
+| --- | --- |
+| `rates.eda_hz` | Integer sample rate. Start at 4 Hz. |
+| `quality.eda` | `ok`, `noisy`, `unavailable` or `invalid`. |
+| `eda_us` | Exactly 10 × declared rate readings in microsiemens, or null for unavailable or invalid data. |
+
+Verify the GSR module’s analog output is within the ESP32-S3 ADC input range, and calibrate the conversion from the module’s readings to conductance before sending `eda_us`. Keep the electrodes in a consistent placement. Record the module, electrode placement and conversion used so ML can validate the signal. If electrode contact is lost, mark the channel unavailable instead of padding it. The [bridge runbook](backend/README.md) describes the currently implemented routes.
+
+### What to deliver
+
+1. Ask the backend owner for the ESP-reachable base URL, device UUID and device token. Give the ML teammate the actual sampling rates and sensor settings. Keep the device token out of source control.
+2. Run a **three-minute resting capture** with one session UUID, `purpose: "calibration"`, and 18 consecutive batches beginning at sequence 0. Keep all four raw channels available for the resting capture.
+3. Start a **new monitoring session** after calibration. Send six consecutive full monitoring batches and tell the backend owner the session UUID. They can verify the stored 60-second window and prediction in Shadow.
+4. Disconnect Wi-Fi briefly, reconnect and confirm queued batches retain their original sequence and timestamps. Test an exact retry and a GSR contact gap. A valid upload with a missing channel should still be stored. If the worker abstains, the backend should show a skip.
