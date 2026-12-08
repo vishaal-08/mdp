@@ -1,53 +1,65 @@
 # ML handoff
 
-Your part is to run the stress model, calibrate it, and tell the team which wearable signals and rates work. The backend handles the ESP uploads, SQLite, delivery to your API, and the dashboard API.
+I’ve made my backend work with your current ML API and tested calibration and scoring with your shipped model on synthetic data. We can use your existing endpoints for the first run. Our next job is to get both services running together and make sure they work with a real ESP32 capture.
 
-## Run your service
+## What I need from you
 
-Use the existing [stress-ml-pipeline checkout](https://github.com/kshitij-glitch/stress-ml-pipeline/tree/67e42265f3991768b58044d439fbffd69510bccf). In that checkout, install its dependencies in its own environment and run:
+1. **Start your ML service** from your own [ML checkout](https://github.com/kshitij-glitch/stress-ml-pipeline/tree/67e42265f3991768b58044d439fbffd69510bccf). Use your Python environment and keep the user models folder writable so calibration survives a restart.
 
-```sh
-export STRESS_USER_MODELS_DIR=/path/to/private/runtime/models
-python -m uvicorn src.api:app --host 127.0.0.1 --port 8001
-```
+   ```sh
+   export STRESS_USER_MODELS_DIR=/path/to/private/runtime/models
+   python -m uvicorn src.api:app --host 127.0.0.1 --port 8001
+   ```
 
-If the backend worker runs on another machine, give the backend owner a privately reachable URL. Keep the models directory writable and persistent. Tell the backend owner which artifact, calibration, and decision threshold to use. See [backend setup](backend/README.md) for the worker commands.
+   Port 8000 is for the backend. If you’re running ML on a different computer, bind it to a private address my worker can reach and send me the base URL. I’ll set `STRESS_ML_URL` on my side. Check `GET /health` first to make sure the service can load the model.
 
-## What the backend sends and what ML returns
+2. **Help me check a real capture.** Ask the ESP teammate for three minutes of good resting data with PPG, acceleration, skin temperature, and EDA. I’ll use that capture to run calibration. Then we’ll try one clean monitoring window and one with movement. Please check that the actual sample rates, IR counts, and EDA units make sense for your model and tell me which artifact and decision threshold to use.
+3. **Tell me what you see if something fails.** Send me the endpoint, HTTP status, and the relevant error from your ML terminal. I can match that against the window ID in my worker log. Leave raw sensor samples and tokens out of shared logs.
 
-The worker calls `POST /calibrate` with `user_id` and `signals` for three minutes of resting data. It calls `POST /predict` with the same fields for one 60-second monitoring window, plus `threshold` and `rolling_ema_alpha: 0.0`.
+## What my worker sends
 
-| Key inside `signals` | Input | Suggested ESP rate |
+I handle the ESP uploads and keep the original batches in SQLite. My worker sends `user_id` and `signals` to `POST /calibrate` for the three-minute resting capture. For `POST /predict`, it sends one 60-second monitoring window with the same fields, plus `threshold` and `rolling_ema_alpha: 0.0`.
+
+| Key in `signals` | What you get | Suggested ESP rate |
 | --- | --- | --- |
-| `BVP` | MAX30102 IR ADC counts | 100 Hz |
+| `BVP` | MAX30102 raw IR counts | 100 Hz |
 | `ACC` | XYZ acceleration in g, including gravity | 50 Hz |
 | `TEMP` | Skin temperature in °C | 1 Hz |
 | `EDA` | Calibrated GSR conductance in µS | 4 Hz |
 
-`signals.sampling_rates` uses those four uppercase keys and reports the device's actual rates. The worker concatenates batches in order and sends the samples unchanged. Confirm that the wearable units and rates are compatible with the feature extraction. The training defaults are 64 Hz BVP, 32 Hz ACC, 4 Hz TEMP, and 4 Hz EDA.
+The worker sends the actual rates in `signals.sampling_rates` using the same four uppercase keys. It passes the samples through as captured. Your training defaults are 64 Hz BVP, 32 Hz ACC, 4 Hz TEMP, and 4 Hz EDA, so please let me know if the ESP data needs conversion or resampling.
 
-For calibration, the existing API returns `status: "calibrated"`. For prediction, the worker expects one entry in `windows` with `start_sec: 0`, `end_sec: 60`, a numeric `stress_prob` from 0 to 1, and an `is_high_motion` flag. It uses the configured threshold to set the label. A high-motion result becomes a skip. A missing baseline also becomes a skip. Absent or poor-quality signals can cause the worker to skip before calling ML.
+## What your service returns
 
-## Check the wearable with the team
+Your API already returns the fields I need. For `POST /calibrate`, keep the successful response with `"status": "calibrated"`. For `POST /predict`, return HTTP 200 with one entry in `windows` for the 60 seconds I sent. Here’s the part my worker reads:
 
-1. Ask the ESP teammate for 18 good batches in one resting calibration session and the device's actual rates, placement, and conversion settings.
-2. Ask the backend owner to calibrate using the windows starting at 0, 60, and 120 seconds, then start a separate monitoring session.
-3. Compare the backend's result with your API output for a clean window. Also try high motion and a lost sensor contact and confirm the dashboard can show the skip.
-4. Share the validated rates, preprocessing, threshold, artifact revision, and remaining limits. Live stress accuracy still needs testing on the actual hardware.
+```json
+{
+  "windows": [
+    {
+      "start_sec": 0,
+      "end_sec": 60,
+      "stress_prob": 0.72,
+      "is_high_motion": false
+    }
+  ]
+}
+```
 
-## Check the worker-to-ML connection
+The probability must be a number from 0 to 1, and `is_high_motion` must be `true` or `false`. Your existing response can keep its other fields. I use our agreed threshold to set the stress label, save the result against my window ID in SQLite, and serve it to the dashboard. If you flag high motion, I save a skip. If your API returns its current missing-baseline 404, I save a calibration-required skip. When required samples are missing or noisy, my worker skips before calling ML.
 
-From the computer running the backend worker, call `GET /health` on the ML URL. If both processes run on your laptop:
+## Quick connection check
+
+From the backend repository on the machine running the worker, run this with the actual ML URL. On Windows, use `py` if needed.
 
 ```sh
 python -m backend.diagnose --ml http://127.0.0.1:8001
 ```
 
-Run this from the backend repository root, or open `http://127.0.0.1:8001/health` in a browser on the service host. When ML runs on another machine, use its private hostname or LAN IP from the worker host. A successful health check confirms the service can load the model. Calibration and scoring still need their own test.
+If TCP fails, check the ML process, address, firewall, and port. If `/health` returns 500, check the ML server log and model artifact path. I can run `python -m backend.worker --debug` to see which request or window failed. See the [backend setup guide](backend/README.md) for the worker and calibration commands.
 
-If TCP fails, check the ML process, bind address, firewall, and port. If HTTP returns `500`, check the ML server terminal and artifact path. Run `python -m backend.worker --debug` on the worker host to see which window failed and whether the failure came from the backend or ML. Share the service status and window UUID for debugging.
+## ML follow-ups
 
-## Issues to fix in the ML service
 
 Reviewed upstream `main` at `67e4226`. Our backend can calibrate and score synthetic four-channel data with the shipped model. These changes belong in the separate ML repository.
 
@@ -59,7 +71,3 @@ Reviewed upstream `main` at `67e4226`. Our backend can calibrate and score synth
 | The shipped model embeds scikit-learn version `1.9.1`, while the dependency file allows older versions. SciPy and HTTPX are also used directly by feature extraction and API tests, respectively. | Publish a tested dependency set for the artifact, declare direct dependencies, and add a clean-install test that loads the shipped model through `/health` and scores a window. |
 | The API accepts free-form user IDs and writes user model files based on them. | Validate IDs before using them for file storage, restrict access to authorized callers, and keep the service on a private interface. The backend sends its own configured UUID. |
 | The shipped model uses Empatica E4 inputs. The live ESP32 sends MAX30102 IR counts and different sampling rates. | Validate signal conversion, feature ranges, motion thresholds, and prediction quality with real four-channel captures. Share supported rates and units. For hardware without EDA, provide a separately validated model and input contract before enabling scoring. |
-
-When running both services on one machine, keep the backend on port 8000 and ML on 8001. If ML runs on a different machine, bind it to a private address reachable from the worker and set `STRESS_ML_URL` on the backend host.
-
-The backend now preserves the HTTP error for a wrong ML URL even when a gateway returns plain text. It records `calibration_required` only for the current ML service's missing-baseline response. ML source, artifacts, and user models stay in the teammate's checkout.
