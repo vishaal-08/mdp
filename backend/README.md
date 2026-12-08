@@ -10,9 +10,11 @@ Run the one-line installer from the [root README](../README.md#windows-quick-sta
 
 If a dependency download times out, rerun setup from the same folder. It reuses the source folders, Python environments, and completed package downloads.
 
-Open `Start-MDP.cmd` for later runs. The backend listens on port 8000, ML on 8001, and Streamlit on 8501. The launcher starts the worker after both APIs are ready, opens the dashboard, and prints `Waiting for ESP32 uploads...` until the backend receives data. Choose **Live** in Streamlit. Press Ctrl+C in the launcher window to stop the stack. Service logs are in `mdp/logs/`.
+Open `Start-MDP.cmd` for later runs. The backend listens on port 8000, ML on 8001, and Streamlit on 8501. The launcher opens PowerShell, shows each service's logs, and opens the dashboard. It prints `Waiting for ESP32 uploads...` until the backend receives data. Choose **Live** in Streamlit. Press Ctrl+C in the launcher window to stop the stack. Service logs are in `mdp/logs/`.
 
-Keep `mdp/.env` and the SQLite database to reuse your device credentials and saved data. Configure the ESP32 once using the advertised backend URL, device ID, and device token. If Windows Firewall prompts for Python, allow it on the private network used by the ESP32. Reserve the computer's LAN IP to keep the advertised device URL stable.
+Open `Start-MDP-Demo.cmd` to present without hardware. It uses separate local ports (8100, 8101, and 8511) and temporary SQLite storage. It calibrates the real model with synthetic data, then uploads synthetic monitoring batches. In the browser choose **Explore demo > Live** to see the model's results. Service logs are in `mdp/logs/demo/`.
+
+Keep `mdp/.env` and the SQLite database to reuse your device credentials and saved data. Configure the ESP32 once using the advertised backend URL, device ID, and device token. The token is in `mdp/.env` or can be shown privately by running `.\Start-MDP.cmd -ShowDeviceToken`. If Windows Firewall prompts for Python, allow it on the private network used by the ESP32. Reserve the computer's LAN IP to keep the advertised device URL stable.
 
 The stack stores incoming readings immediately. Run the resting calibration below before scoring live four-channel data.
 

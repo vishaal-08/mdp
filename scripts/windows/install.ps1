@@ -79,19 +79,15 @@ try {
     Invoke-Uv pip install --python (Join-Path $appEnv 'Scripts/python.exe') -r (Join-Path $project 'backend/requirements.txt') -r (Join-Path $project 'dashboard/requirements.txt')
     Invoke-Uv pip install --python (Join-Path $mlEnv 'Scripts/python.exe') -r (Join-Path $project 'scripts/windows/ml-runtime.txt')
 
-    $launcher = Join-Path $root 'Start-MDP.cmd'
-    if (-not (Test-Path -LiteralPath $launcher)) {
-        $command = @'
-@echo off
-"%~dp0mdp\.venv\Scripts\python.exe" "%~dp0mdp\scripts\run_stack.py" %*
-if errorlevel 1 (
-    pause
-    exit /b 1
-)
-'@
-        Set-Content -LiteralPath $launcher -Value ($command -replace '\r?\n', "`r`n") -Encoding Ascii
+    $updater = Join-Path $project 'scripts/windows/update.ps1'
+    if (Test-Path -LiteralPath $updater -PathType Leaf) {
+        & $updater -Local
+    } else {
+        $updater = Join-Path $stage 'update.ps1'
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/vishaal-08/mdp/main/scripts/windows/update.ps1' -OutFile $updater
+        & $updater
     }
-    Write-Host "Setup complete. Use '$launcher' to start MDP again."
+    $launcher = Join-Path $root 'Start-MDP.cmd'
 }
 finally {
     Remove-Item -LiteralPath $stage -Recurse -Force
