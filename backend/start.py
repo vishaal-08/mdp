@@ -45,9 +45,7 @@ def initialize_settings(url):
             settings.write(f"export {key}={shlex.quote(value)}\n")
 
 
-def load_settings(url):
-    if not ENV_FILE.exists():
-        initialize_settings(url)
+def read_settings():
     settings = {}
     for number, line in enumerate(ENV_FILE.read_text(encoding="utf-8-sig").splitlines(), 1):
         parts = shlex.split(line, comments=True)
@@ -59,6 +57,13 @@ def load_settings(url):
             raise ValueError(f"Use KEY=value or export KEY=value in .env (line {number}).")
         key, value = parts[0].split("=", 1)
         settings[key] = value
+    return settings
+
+
+def load_settings(url):
+    if not ENV_FILE.exists():
+        initialize_settings(url)
+    settings = read_settings()
 
     required = (
         "BACKEND_DEVICE_ID", "BACKEND_USER_ID", "BACKEND_DEVICE_TOKEN",

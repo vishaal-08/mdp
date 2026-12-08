@@ -57,3 +57,17 @@ Scoring with the current ML service needs EDA. Ask the backend owner to enable `
 - On a timeout, connection failure, `429`, or a server error, retry the same JSON with backoff and jitter. Honor `Retry-After` when supplied. Queue batches locally and keep their original sequences. The backend accepts out-of-order arrivals.
 
 For a four-channel test, record 18 good batches (three minutes) in a resting session marked `calibration`. Share the session UUID with the backend owner, who runs calibration. Start a new `monitoring` session after calibration and send at least six consecutive batches. The dashboard can show sensor summaries as soon as the first batch arrives. See [ML handoff](ML_GUY.md) and [backend setup](backend/README.md).
+
+## Check the connection before uploading
+
+1. Join the same private network as the backend laptop. From a PC on the ESP32's network, try `ping <backend-laptop-IP>`, then run the check below. A firewall can block ping while HTTP still works. On the ESP32, print its assigned Wi-Fi IP and the HTTP status or connection error in the serial log.
+2. Get `/health` on the backend LAN URL. A response of `200` with `{"status":"ok"}` confirms the device can reach the API.
+3. From the ESP32, send `GET /api/v1/devices/{device_id}/ping` with the same device bearer header used for uploads. This checks the device ID and token without writing a batch. `200` means both matched, `401` means missing or invalid token, `403` means wrong token role, and `404` means the device UUID did not match.
+
+From a PC with the device ID and token set as `BACKEND_DEVICE_ID` and `BACKEND_DEVICE_TOKEN`, run this from the repo root. Use `py` instead of `python` on Windows if needed.
+
+```sh
+python -m backend.diagnose --backend http://192.168.1.50:8000 --role device
+```
+
+Replace the example address with the backend laptop's LAN URL. Share the HTTP status or connection error when asking for help. Keep the token out of serial logs and screenshots.

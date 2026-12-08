@@ -8,6 +8,7 @@ The ESP32 talks to the backend over HTTP. The backend API is the only process th
 | `backend/contracts.py` | Checks batch fields, rates, sample counts, quality flags, and prediction fields. |
 | `backend/store.py` | Opens SQLite and creates tables for the deployment, sessions, batches, windows, and predictions. |
 | `backend/worker.py` | Fetches monitoring windows, prepares signals, calls ML, and saves the worker's progress. It also has a calibration command. |
+| `backend/diagnose.py` | Checks network access, health endpoints, and backend credentials without writing data. |
 | `backend/start.py` | Sets up the Python environment, saves the device credentials and URL, and starts the server on Windows or Linux. |
 | `backend/send_batch.py` | Sends a saved JSON batch over HTTP with retries, useful for checking the ESP upload path. |
 | `backend/tests/test_bridge.py` | Tests ingestion, worker behavior, and the dashboard response. It can also test the real ML service on synthetic samples. |
@@ -40,6 +41,7 @@ Paths start with the backend base URL. Replace `{device_id}` or `{window_id}` wi
 | Method and path | Who calls it | What it does |
 | --- | --- | --- |
 | `GET /health` | Anyone checking connectivity | Checks that the API can read SQLite and returns a simple status. |
+| `GET /api/v1/devices/{device_id}/ping` | ESP32 or relay | Verifies the device ID and token without uploading a batch. |
 | `POST /api/v1/devices/{device_id}/batches` | ESP32 or relay | Saves one 10-second sensor batch and returns a receipt. |
 | `GET /api/v1/ml/windows` | Worker or backend operator | Lists available 60-second windows. Supports pagination and filtering for calibration or monitoring. |
 | `GET /api/v1/ml/windows/{window_id}` | Worker | Reads one window and its six stored batches. |
@@ -53,5 +55,6 @@ These paths use the separate ML service base URL.
 
 | Method and path | What it does |
 | --- | --- |
+| `GET /health` | Checks that ML is reachable and can load its model. |
 | `POST /calibrate` | Uses three minutes of resting data to create a baseline for the user. |
 | `POST /predict` | Scores a 60-second monitoring window and returns stress probability and a high-motion flag. |

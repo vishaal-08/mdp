@@ -167,6 +167,11 @@ def create_app(db_path=None, *, settings=None):
             db.exec_driver_sql("SELECT id FROM deployment WHERE id=1").scalar_one()
         return {"status": "ok"}
 
+    @app.get("/api/v1/devices/{device_id}/ping", dependencies=[require("DEVICE")])
+    def device_ping(device_id: UUID):
+        check_device(device_id)
+        return {"status": "ok", "device_id": str(device_id)}
+
     @app.post("/api/v1/devices/{device_id}/batches", status_code=201, dependencies=[require("DEVICE")])
     def ingest(device_id: UUID, batch: Batch, response: Response):
         check_device(device_id)

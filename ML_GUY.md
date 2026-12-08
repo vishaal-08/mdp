@@ -34,3 +34,15 @@ For calibration, the existing API returns `status: "calibrated"`. For prediction
 2. Ask the backend owner to calibrate using the windows starting at 0, 60, and 120 seconds, then start a separate monitoring session.
 3. Compare the backend's result with your API output for a clean window. Also try high motion and a lost sensor contact and confirm the dashboard can show the skip.
 4. Share the validated rates, preprocessing, threshold, artifact revision, and remaining limits. Live stress accuracy still needs testing on the actual hardware.
+
+## Check the worker-to-ML connection
+
+From the computer running the backend worker, call `GET /health` on the ML URL. If both processes run on your laptop:
+
+```sh
+python -m backend.diagnose --ml http://127.0.0.1:8001
+```
+
+Run this from the backend repository root, or open `http://127.0.0.1:8001/health` in a browser on the service host. When ML runs on another machine, use its private hostname or LAN IP from the worker host. A successful health check confirms the service can load the model. Calibration and scoring still need their own test.
+
+If TCP fails, check the ML process, bind address, firewall, and port. If HTTP returns `500`, check the ML server terminal and artifact path. Run `python -m backend.worker --debug` on the worker host to see which window failed and whether the failure came from the backend or ML. Share the service status and window UUID for debugging.

@@ -107,6 +107,14 @@ The upstream test needs the ML dependencies importable in the test environment. 
 
 ## Find where a request failed
 
+From the repository root on the worker host, check the backend connection, the worker's backend token, and the ML service:
+
+```sh
+python -m backend.diagnose --backend http://127.0.0.1:8000 --role ml --ml http://127.0.0.1:8001
+```
+
+Use `py` on Windows if needed. Replace these loopback addresses for services on other machines. Use `--role device` for the ESP credential or `--role user` for the dashboard credential. The checker uses tokens from the environment or existing `.env`, never prints them, and exits with status 1 if a check fails.
+
 Run `py backend/start.py --debug` on Windows or `python backend/start.py --debug` on Linux. Start the worker in its own terminal with `python -m backend.worker --debug` after setting its environment. Keep both terminals open when testing.
 
 | What you see | Where to look |

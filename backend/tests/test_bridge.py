@@ -141,3 +141,16 @@ def test_health_and_upload_diagnostics(bridge, caplog):
     assert "Request validation failed" in caplog.text
     assert "body.session_id" in caplog.text
     assert config["BACKEND_DEVICE_TOKEN"] not in caplog.text
+
+
+def test_device_ping_checks_token_role_and_device_id(bridge):
+    client, config = bridge
+    device_id = config["BACKEND_DEVICE_ID"]
+    path = f"/api/v1/devices/{device_id}/ping"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=headers(config, "USER")).status_code == 403
+    assert client.get(f"/api/v1/devices/{uuid4()}/ping", headers=headers(config, "DEVICE")).status_code == 404
+    assert client.get(path, headers=headers(config, "DEVICE")).json() == {
+        "status": "ok",
+        "device_id": device_id,
+    }
