@@ -1,0 +1,8 @@
+# Dependencies used by the standalone inference API and its bundled artifact.
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+numpy>=2,<3
+pandas>=2,<4
+scipy>=1.11,<2
+scikit-learn==1.9.1
+joblib>=1.3,<2

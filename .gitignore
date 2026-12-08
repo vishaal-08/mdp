@@ -10,3 +10,6 @@ __pycache__/
 
 # Independent local checkout of the teammate's ML service.
 /ml/
+
+/logs/
+/data/ml-models/

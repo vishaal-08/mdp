@@ -4,6 +4,16 @@ See the [architecture and data flow](../architecture.md) for how the services co
 
 The ESP32 pushes ten-second JSON batches over HTTP to the backend, directly or through Android. The backend stores immutable batches in SQLite. A separate worker polls the backend for 60-second windows and calls the teammate’s private ML API. The worker submits a prediction or skip to the backend, which stores it with the window ID. The worker and ESP32 never open SQLite.
 
+## Windows one-command setup
+
+Run the one-line installer from the [root README](../README.md#windows-quick-start) in a new folder. It sets up a local Python 3.11 runtime, separate app and ML environments, and a `Start-MDP.cmd` launcher. It uses the bundled model from ML commit `67e4226`.
+
+Open `Start-MDP.cmd` for later runs. The backend listens on port 8000, ML on 8001, and Streamlit on 8501. The launcher starts the worker after both APIs are ready, opens the dashboard, and prints `Waiting for ESP32 uploads...` until the backend receives data. Choose **Live** in Streamlit. Press Ctrl+C in the launcher window to stop the stack. Service logs are in `mdp/logs/`.
+
+Keep `mdp/.env` and the SQLite database to reuse your device credentials and saved data. Configure the ESP32 once using the advertised backend URL, device ID, and device token. If Windows Firewall prompts for Python, allow it on the private network used by the ESP32. Reserve the computer's LAN IP to keep the advertised device URL stable.
+
+The stack stores incoming readings immediately. Run the resting calibration below before scoring live four-channel data.
+
 This is a single-device pilot. Its API implements ingest, ML window listing and details, prediction writes, device listing and the latest dashboard snapshot. Historical dashboard and user feedback endpoints in the handover design are outside this bridge. An ESP32 HTTP uploader or Android raw-sample relay must send batches using the endpoint below.
 
 ## Start the backend on Windows or Linux
