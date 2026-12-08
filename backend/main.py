@@ -1,5 +1,6 @@
 import hmac
 import json
+import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -16,6 +17,8 @@ from sqlalchemy.exc import OperationalError
 
 from .contracts import Batch, Prediction
 from .store import open_store
+
+logger = logging.getLogger("uvicorn.error")
 
 
 def timestamp(value=None):
@@ -43,6 +46,7 @@ def create_app(db_path=None, *, settings=None):
             Path(db_path or config.get("BACKEND_DB", "backend.sqlite3")),
             encode([app.state.device, app.state.user, config.get("BACKEND_SOURCE", "wearable")]),
         )
+        logger.info("Backend ready device_id=%s source=%s", app.state.device, config.get("BACKEND_SOURCE", "wearable"))
         try:
             yield
         finally:
@@ -69,23 +73,32 @@ def create_app(db_path=None, *, settings=None):
                             status_code=status, headers=headers)
 
     @app.exception_handler(RequestValidationError)
-    async def invalid(_request, exc):
+    async def invalid(request, exc):
         items = exc.errors()
         status = 400 if any(item["type"] == "json_invalid" for item in items) else 422
+        fields = [".".join(map(str, item["loc"])) if item["type"] != "extra_forbidden"
+                  else "<unknown field>" for item in items[:8]]
+        logger.warning("Request validation failed method=%s path=%s status=%s fields=%s",
+                       request.method, request.scope["route"].path, status, ",".join(fields))
         return error(status, "bad_request" if status == 400 else "validation_error",
                      "Invalid request", ({"field": ".".join(map(str, item["loc"])),
                                           "message": item["msg"]} for item in items))
 
     @app.exception_handler(HTTPException)
-    async def rejected(_request, exc):
+    async def rejected(request, exc):
         codes = {400: "bad_request", 401: "unauthenticated", 403: "forbidden",
                  404: "not_found", 409: "conflict", 413: "body_too_large", 422: "validation_error"}
+        logger.warning("Request rejected method=%s path=%s status=%s reason=%s",
+                       request.method, request.scope["route"].path, exc.status_code, exc.detail)
         return error(exc.status_code, codes.get(exc.status_code, "request_failed"), exc.detail,
                      headers=exc.headers)
 
     @app.exception_handler(OperationalError)
-    async def db_error(_request, exc):
-        if (getattr(exc.orig, "sqlite_errorcode", 0) & 255) in (5, 6):
+    async def db_error(request, exc):
+        code = getattr(exc.orig, "sqlite_errorcode", 0)
+        logger.error("SQLite operation failed method=%s path=%s sqlite_code=%s",
+                     request.method, request.scope["route"].path, code)
+        if (code & 255) in (5, 6):
             return error(503, "temporarily_unavailable", "SQLite is busy", headers={"Retry-After": "1"})
         return error(500, "internal_error", "Database operation failed")
 
@@ -104,6 +117,7 @@ def create_app(db_path=None, *, settings=None):
                     return
                 body.extend(message.get("body", b""))
                 if len(body) > 128 * 1024:
+                    logger.warning("Upload rejected status=413 reason=body_too_large")
                     await error(413, "body_too_large", "Maximum request size is 128 KiB")(scope, receive, send)
                     return
                 if not message.get("more_body", False):
@@ -147,6 +161,12 @@ def create_app(db_path=None, *, settings=None):
 
     window_query = """SELECT w.*,s.metadata FROM windows w JOIN sessions s ON s.id=w.session"""
 
+    @app.get("/health")
+    def health():
+        with app.state.db.connect() as db:
+            db.exec_driver_sql("SELECT id FROM deployment WHERE id=1").scalar_one()
+        return {"status": "ok"}
+
     @app.post("/api/v1/devices/{device_id}/batches", status_code=201, dependencies=[require("DEVICE")])
     def ingest(device_id: UUID, batch: Batch, response: Response):
         check_device(device_id)
@@ -177,6 +197,7 @@ def create_app(db_path=None, *, settings=None):
             if existing:
                 if existing["body"] != encode(body):
                     raise HTTPException(409, "Batch sequence already has a different payload")
+                logger.debug("Batch replay session_id=%s sequence=%s batch_id=%s", session, batch.sequence, existing["id"])
                 response.status_code = 200
                 return {"batch_id": existing["id"], "session_id": session, "sequence": batch.sequence,
                         "received_at": existing["received"], "duplicate": True}
@@ -193,6 +214,7 @@ def create_app(db_path=None, *, settings=None):
             db.exec_driver_sql("INSERT INTO batches VALUES (?,?,?,?,?,?,?,?)",
                                (batch_id, session, batch.sequence, encode(body), received,
                                 timestamp(start), timestamp(end), encode(summary)))
+            windows_created = 0
             for first in range(max(0, batch.sequence - 5), batch.sequence + 1):
                 rows = db.exec_driver_sql(
                     "SELECT body,start,end FROM batches WHERE session=? AND seq BETWEEN ? AND ? ORDER BY seq",
@@ -202,10 +224,17 @@ def create_app(db_path=None, *, settings=None):
                     continue
                 complete = all(json.loads(row["body"])["quality"][channel] == "ok"
                                for row in rows for channel in ("ppg", "acc", "temp"))
-                db.exec_driver_sql(
+                window_id = str(uuid4())
+                inserted = db.exec_driver_sql(
                     "INSERT OR IGNORE INTO windows (id,session,first_seq,start,end,complete) VALUES (?,?,?,?,?,?)",
-                    (str(uuid4()), session, first, rows[0]["start"], rows[-1]["end"], complete),
+                    (window_id, session, first, rows[0]["start"], rows[-1]["end"], complete),
                 )
+                windows_created += inserted.rowcount
+                if inserted.rowcount:
+                    logger.debug("Window created window_id=%s session_id=%s first_sequence=%s complete=%s",
+                                 window_id, session, first, complete)
+        logger.info("Batch saved session_id=%s sequence=%s batch_id=%s windows_created=%s",
+                    session, batch.sequence, batch_id, windows_created)
         return {"batch_id": batch_id, "session_id": session, "sequence": batch.sequence,
                 "received_at": received, "duplicate": False}
 
@@ -274,7 +303,9 @@ def create_app(db_path=None, *, settings=None):
                 "INSERT INTO predictions (id,window_id,version,body,received) VALUES (?,?,?,?,?)",
                 (row["id"], *key, body, row["received"]),
             )
-            return result(row, window)
+        logger.info("Prediction saved window_id=%s version=%s status=%s reason=%s",
+                    key[0], key[1], prediction.status, prediction.reason)
+        return result(row, window)
 
     @app.get("/api/v1/devices", dependencies=[require("USER")])
     def devices():

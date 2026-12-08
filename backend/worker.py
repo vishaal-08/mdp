@@ -1,6 +1,7 @@
 """Bridge stored backend windows to the teammate's existing FastAPI service."""
 import argparse
 import json
+import logging
 import math
 import os
 import time
@@ -9,6 +10,8 @@ from pathlib import Path
 import httpx
 
 from .main import timestamp
+
+logger = logging.getLogger(__name__)
 
 CHANNELS = {
     "BVP": ("ppg", "ppg_ir_counts", "ppg_hz"),
@@ -35,10 +38,19 @@ def prepare(batches):
     return signals, None
 
 
-def request_json(client, method, path, **kwargs):
-    response = client.request(method, path, **kwargs)
-    response.raise_for_status()
-    return response.json()
+def request_json(client, method, path, *, service="backend", **kwargs):
+    try:
+        response = client.request(method, path, **kwargs)
+        response.raise_for_status()
+        return response.json()
+    except httpx.HTTPStatusError as exc:
+        logger.warning("%s request failed method=%s path=%s status=%s",
+                       service, method, path, exc.response.status_code)
+        raise
+    except (httpx.RequestError, ValueError) as exc:
+        logger.warning("%s request failed method=%s path=%s error=%s",
+                       service, method, path, type(exc).__name__)
+        raise
 
 
 def prediction_for(detail, ml, version, threshold):
@@ -95,14 +107,27 @@ def process_next(backend, ml, path, version, threshold):
             params["cursor"] = state["cursor"]
         page = request_json(backend, "GET", "/ml/windows", params=params)
         if not page["items"]:
+            logger.debug("No new monitoring windows")
             return False
         window_id = page["items"][0]["window_id"]
+        logger.info("Processing window_id=%s model_version=%s", window_id, version)
         detail = request_json(backend, "GET", f"/ml/windows/{window_id}")
+        try:
+            prediction = prediction_for(detail, ml, version, threshold)
+        except httpx.HTTPStatusError as exc:
+            logger.warning("ML prediction request failed window_id=%s status=%s", window_id, exc.response.status_code)
+            raise
+        except (httpx.RequestError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("ML prediction failed window_id=%s error=%s", window_id, type(exc).__name__)
+            raise
         state.update(version=version, threshold=threshold, next_cursor=page["next_cursor"],
-                     pending=prediction_for(detail, ml, version, threshold))
+                     pending=prediction)
         save_state(path, state)
-    request_json(backend, "POST", "/ml/predictions", json=state["pending"])
+    pending = state["pending"]
+    request_json(backend, "POST", "/ml/predictions", json=pending)
     save_state(path, {"version": version, "threshold": threshold, "cursor": state["next_cursor"]})
+    logger.info("Result submitted window_id=%s status=%s reason=%s",
+                pending["window_id"], pending["status"], pending["reason"])
     return True
 
 
@@ -119,14 +144,20 @@ def calibrate(backend, ml, window_ids):
     signals, reason = prepare([batch for detail in details for batch in detail["batches"]])
     if reason:
         raise ValueError(f"Calibration data unavailable: {reason}")
-    return request_json(ml, "POST", "/calibrate", json={"user_id": windows[0]["user_id"], "signals": signals})
+    logger.info("Calibrating session_id=%s", windows[0]["session_id"])
+    return request_json(ml, "POST", "/calibrate", service="ML",
+                        json={"user_id": windows[0]["user_id"], "signals": signals})
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true", help="Drain the current monitoring backlog and exit")
     parser.add_argument("--calibrate", nargs=3, metavar="WINDOW_ID")
+    parser.add_argument("--debug", action="store_true", help="Show polling details")
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if args.debug:
+        logger.setLevel(logging.DEBUG)
     version = os.environ.get("BACKEND_MODEL_VERSION", "stress-ml-67e4226-v1")
     threshold = float(os.environ.get("BACKEND_ML_THRESHOLD", "0.5"))
     if not 0 <= threshold <= 1:
@@ -147,7 +178,7 @@ def main():
             except httpx.HTTPError as exc:
                 if args.once or isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (429, 500, 502, 503, 504):
                     raise
-                print(f"Worker retry after {type(exc).__name__}", flush=True)
+                logger.warning("Retrying in 5 seconds after %s", type(exc).__name__)
             if args.once:
                 return
             time.sleep(5)

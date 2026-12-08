@@ -127,3 +127,17 @@ def test_calibration_requires_three_distinct_windows():
     window_id = str(uuid4())
     with pytest.raises(ValueError, match="three distinct"):
         calibrate(None, None, [window_id] * 3)
+
+
+def test_health_and_upload_diagnostics(bridge, caplog):
+    client, config = bridge
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok"}
+
+    path = f"/api/v1/devices/{config['BACKEND_DEVICE_ID']}/batches"
+    response = client.post(path, json={}, headers=headers(config, "DEVICE"))
+    assert response.status_code == 422
+    assert "Request validation failed" in caplog.text
+    assert "body.session_id" in caplog.text
+    assert config["BACKEND_DEVICE_TOKEN"] not in caplog.text

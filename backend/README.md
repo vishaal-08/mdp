@@ -104,3 +104,20 @@ STRESS_ML_TEST_REPO=/path/to/stress-ml-pipeline python -m pytest -q backend/test
 ```
 
 The upstream test needs the ML dependencies importable in the test environment. It uses the checkout’s artifact and a private temporary personalization directory. The synthetic four-channel path checks calibration and prediction through the actual upstream FastAPI app. The three-channel path verifies an explicit skip without making a request to upstream.
+
+## Find where a request failed
+
+Run `py backend/start.py --debug` on Windows or `python backend/start.py --debug` on Linux. Start the worker in its own terminal with `python -m backend.worker --debug` after setting its environment. Keep both terminals open when testing.
+
+| What you see | Where to look |
+| --- | --- |
+| `/health` times out | Open `http://127.0.0.1:8000/health` on the backend laptop first. If that works but the LAN URL fails from another device, check the saved LAN address, Wi-Fi, and inbound TCP port 8000. |
+| `/health` returns `{"status":"ok"}` | The API is running and can read SQLite. Check the worker terminal separately for ML connectivity. |
+| `401` or `403` | Check the bearer token and role. For device uploads, also compare the JSON source with the provisioned source. The backend terminal logs the rejection reason. |
+| `400`, `409`, `413`, or `422` | Check the logged reason or invalid field names. Common causes are malformed JSON, a changed replay, a batch over 128 KiB, and mismatched sample counts. |
+| `Batch saved` with `windows_created=0` | Check the session ID and sequence number. A window needs six consecutive batches in the same session. |
+| `backend request failed` in the worker | Check the backend URL, API status, and ML bearer token. |
+| `ML prediction request failed` in the worker | Check the ML service URL and the reported HTTP status. |
+| `Result submitted` with `status=skipped` | Read the logged reason. The dashboard API also returns it. |
+
+To trace a case, match the session ID and sequence in the backend terminal, then the window ID in the worker and prediction logs. Share those log lines when asking for help. The launcher's device-token line is for private device setup.

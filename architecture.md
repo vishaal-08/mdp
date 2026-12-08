@@ -39,6 +39,7 @@ Paths start with the backend base URL. Replace `{device_id}` or `{window_id}` wi
 
 | Method and path | Who calls it | What it does |
 | --- | --- | --- |
+| `GET /health` | Anyone checking connectivity | Checks that the API can read SQLite and returns a simple status. |
 | `POST /api/v1/devices/{device_id}/batches` | ESP32 or relay | Saves one 10-second sensor batch and returns a receipt. |
 | `GET /api/v1/ml/windows` | Worker or backend operator | Lists available 60-second windows. Supports pagination and filtering for calibration or monitoring. |
 | `GET /api/v1/ml/windows/{window_id}` | Worker | Reads one window and its six stored batches. |

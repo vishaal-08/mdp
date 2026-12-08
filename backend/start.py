@@ -80,6 +80,7 @@ def load_settings(url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", help="Backend URL to save on first setup (for example http://192.168.1.50:8000)")
+    parser.add_argument("--debug", action="store_true", help="Show detailed backend logs")
     args = parser.parse_args()
     os.chdir(ROOT)
 
@@ -98,7 +99,8 @@ def main():
         print(f"Device ID: {settings['BACKEND_DEVICE_ID']}")
         print(f"Device token: {settings['BACKEND_DEVICE_TOKEN']}", flush=True)
         return subprocess.call(
-            [str(python), "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", str(PORT)],
+            [str(python), "-m", "uvicorn", "backend.main:app", "--host", "0.0.0.0",
+             "--port", str(PORT), "--log-level", "debug" if args.debug else "info"],
             env={**os.environ, **settings},
         )
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:

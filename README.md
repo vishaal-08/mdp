@@ -22,4 +22,4 @@ py backend/start.py
 
 On Linux, run `python backend/start.py`. The launcher installs the dependencies and starts the API on port 8000. It prints the backend URL, device ID, and device token. Share those values privately with the ESP teammate.
 
-Keep `.env` to reuse the same settings on restart. Reserve the backend laptop's LAN IP on your router if the ESP32 uses that IP to connect. See [backend setup](backend/README.md) for the ML worker and calibration.
+Keep `.env` to reuse the same settings on restart. Reserve the backend laptop's LAN IP on your router if the ESP32 uses that IP to connect. See [backend setup](backend/README.md) for the ML worker, calibration, and troubleshooting.
