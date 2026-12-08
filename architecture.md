@@ -18,3 +18,38 @@ The ESP32 talks to the backend over HTTP. The backend API is the only process th
 | `basic_working.md`, `architecture.md`, `AGENTS.md` | Data flow, file map, and agent setup and ownership rules. |
 
 The firmware, ML implementation, and dashboard application belong to their respective teammates. This checkout contains the backend and their handoff docs.
+
+## Project legend
+
+| Term | What it means here |
+| --- | --- |
+| ESP32 | The wearable board that collects sensor readings and uploads them in 10-second batches. An Android relay can forward the batches. |
+| Backend | The Python API and worker in this repository. They receive readings, store data in SQLite, send windows to ML, and serve results to the dashboard. |
+| SQLite | The database file the backend uses to keep sensor batches, windows, and predictions. |
+| ML service | The teammate's separate Python service. It creates a resting baseline and estimates stress probability from a window of sensor data. |
+| Dashboard | The screen that shows sensor readings and stress results. It gets data from the backend over HTTP. |
+| API endpoint | A method and URL path that a program calls. `GET` reads data and `POST` sends data for processing or storage. |
+| Bearer token | The credential sent in the `Authorization` header. The backend gives the ESP32, worker, and dashboard different tokens. |
+| Window | Six consecutive batches from one capture session, covering 60 seconds. |
+
+## Backend API legend
+
+Paths start with the backend base URL. Replace `{device_id}` or `{window_id}` with the actual UUID.
+
+| Method and path | Who calls it | What it does |
+| --- | --- | --- |
+| `POST /api/v1/devices/{device_id}/batches` | ESP32 or relay | Saves one 10-second sensor batch and returns a receipt. |
+| `GET /api/v1/ml/windows` | Worker or backend operator | Lists available 60-second windows. Supports pagination and filtering for calibration or monitoring. |
+| `GET /api/v1/ml/windows/{window_id}` | Worker | Reads one window and its six stored batches. |
+| `POST /api/v1/ml/predictions` | Worker | Saves the stress prediction or the reason scoring was skipped. |
+| `GET /api/v1/devices` | Dashboard | Lists the configured device with its ID, name, and source. |
+| `GET /api/v1/devices/{device_id}/latest` | Dashboard | Reads the latest sensor summary, stored prediction, and data freshness for the device. |
+
+## ML API used by the worker
+
+These paths use the separate ML service base URL.
+
+| Method and path | What it does |
+| --- | --- |
+| `POST /calibrate` | Uses three minutes of resting data to create a baseline for the user. |
+| `POST /predict` | Scores a 60-second monitoring window and returns stress probability and a high-motion flag. |

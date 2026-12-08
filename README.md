@@ -10,4 +10,4 @@ The ESP32 sends sensor data to the backend. The backend stores it in SQLite, sen
 | Backend | [Backend setup](backend/README.md) for running and testing the API and worker |
 | AI-assisted work | [AGENTS.md](AGENTS.md) for setup and team ownership rules |
 
-Read [Basic working](basic_working.md) to follow one batch through the project. Use [Architecture](architecture.md) to find the file responsible for each step.
+Read [Basic working](basic_working.md) to follow one batch through the project. Use [Architecture](architecture.md) for the project legend, API endpoint guide, and file map.

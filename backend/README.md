@@ -1,29 +1,31 @@
-# Shadow ESP32 to stress-ML bridge
+# ESP32 to stress-ML bridge
 
 Start with the [project README](../README.md) for the team handoffs and the [dashboard API guide](../DASHBOARD.md) for response fields.
 
-The ESP32 pushes ten-second JSON batches over HTTP to Shadow, directly or through Android. Shadow stores immutable batches in SQLite. A separate worker polls Shadow for 60-second windows and calls the teammate’s private ML API. The worker submits a prediction or skip to Shadow, which stores it with the window ID. The worker and ESP32 never open SQLite.
+The ESP32 pushes ten-second JSON batches over HTTP to the backend, directly or through Android. The backend stores immutable batches in SQLite. A separate worker polls the backend for 60-second windows and calls the teammate’s private ML API. The worker submits a prediction or skip to the backend, which stores it with the window ID. The worker and ESP32 never open SQLite.
 
-This is a single-device pilot. Its API implements ingest, ML window listing and details, prediction writes, device listing and the latest dashboard snapshot. Historical dashboard and user feedback endpoints in the handover design are outside this bridge. The existing Shadow ESP-IDF BLE service emits stress events. An ESP32 HTTP uploader or Android raw-sample relay must send batches using the endpoint below.
+This is a single-device pilot. Its API implements ingest, ML window listing and details, prediction writes, device listing and the latest dashboard snapshot. Historical dashboard and user feedback endpoints in the handover design are outside this bridge. An ESP32 HTTP uploader or Android raw-sample relay must send batches using the endpoint below.
 
 ## Start the backend
+
+For an existing installation, update your environment variable names to the `BACKEND_*` names shown below. Set `BACKEND_DB` and `BACKEND_WORKER_STATE` to the paths you already use, and carry over the same IDs and tokens. Generate fresh values only when provisioning a new installation.
 
 From the MDP repository root, install `backend/requirements.txt` in an isolated Python environment. Use the same backend environment for the worker.
 
 ```sh
 python -m pip install -r backend/requirements.txt
-export SHADOW_DEVICE_ID="$(python -c 'import uuid; print(uuid.uuid4())')"
-export SHADOW_USER_ID="$(python -c 'import uuid; print(uuid.uuid4())')"
-export SHADOW_DEVICE_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export SHADOW_ML_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export SHADOW_USER_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-export SHADOW_DB="$PWD/backend/shadow.sqlite3"
-export SHADOW_WORKER_STATE="$PWD/backend/shadow-worker.json"
-export SHADOW_SOURCE=wearable
+export BACKEND_DEVICE_ID="$(python -c 'import uuid; print(uuid.uuid4())')"
+export BACKEND_USER_ID="$(python -c 'import uuid; print(uuid.uuid4())')"
+export BACKEND_DEVICE_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export BACKEND_ML_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export BACKEND_USER_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export BACKEND_DB="$PWD/backend/backend.sqlite3"
+export BACKEND_WORKER_STATE="$PWD/backend/backend-worker.json"
+export BACKEND_SOURCE=wearable
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-Keep these settings stable across restarts and share only the relevant bearer token with each client. Set `SHADOW_SOURCE=synthetic` with a separate database, IDs and credentials for integration fixtures. The DB binds to its configured identity at startup. For a physical device, use a backend URL reachable from the ESP32 or Android gateway and terminate HTTPS at the backend host or reverse proxy. The loopback URL is only for local tests.
+Keep these settings stable across restarts and share only the relevant bearer token with each client. Set `BACKEND_SOURCE=synthetic` with a separate database, IDs and credentials for integration fixtures. The DB binds to its configured identity at startup. For a physical device, use a backend URL reachable from the ESP32 or Android gateway and terminate HTTPS at the backend host or reverse proxy. The loopback URL is only for local tests.
 
 ## Start the unmodified ML service and the worker
 
@@ -41,7 +43,7 @@ export STRESS_ML_URL=http://127.0.0.1:8001
 python -m backend.worker
 ```
 
-Run one instance per checkpoint file. The worker retries transient failures. It persists the exact result before submitting it, so a restart after an ambiguous response can replay it. Use a new `SHADOW_MODEL_VERSION` and `SHADOW_WORKER_STATE` when changing threshold, calibration, or artifact identity. A fresh checkpoint reads the monitoring backlog from the start. Keep the existing checkpoint for ordinary restarts. For a compatible four-stream device, calibrate before starting the monitoring worker. Use three contiguous, non-overlapping 60-second windows from a single capture session tagged `calibration`:
+Run one instance per checkpoint file. The worker retries transient failures. It persists the exact result before submitting it, so a restart after an ambiguous response can replay it. Use a new `BACKEND_MODEL_VERSION` and `BACKEND_WORKER_STATE` when changing threshold, calibration, or artifact identity. A fresh checkpoint reads the monitoring backlog from the start. Keep the existing checkpoint for ordinary restarts. For a compatible four-stream device, calibrate before starting the monitoring worker. Use three contiguous, non-overlapping 60-second windows from a single capture session tagged `calibration`:
 
 ```sh
 python -m backend.worker --calibrate WINDOW_ID_0 WINDOW_ID_60 WINDOW_ID_120
@@ -74,10 +76,10 @@ A result with `calibration_required` is stored as a skip for that model version.
 Use UTC capture time, monotonically increasing sequence within a session, raw IR counts, raw XYZ acceleration in g, skin temperature in °C and optional processed BPM. The same POST from a gateway or ESP32 returns 201 on creation and 200 on an exact replay. A changed batch at the same sequence returns 409. Batches can arrive out of order. Confirm the latest reading and prediction with:
 
 ```sh
-curl -fsS "http://127.0.0.1:8000/api/v1/devices/$SHADOW_DEVICE_ID/latest" -H "Authorization: Bearer $SHADOW_USER_TOKEN"
+curl -fsS "http://127.0.0.1:8000/api/v1/devices/$BACKEND_DEVICE_ID/latest" -H "Authorization: Bearer $BACKEND_USER_TOKEN"
 ```
 
-The current upstream model requires EDA. The three-sensor wearable profile saves data and records an explicit skip, keeping the original samples intact. The opt-in `SHADOW_ENABLE_EDA=1` compatibility profile accepts real EDA in `eda_us` with `rates.eda_hz` and `quality.eda`; it is also usable in an isolated synthetic test. No EDA hardware is required to exercise the three-sensor path. The four-channel path maps samples to the existing service’s BVP, ACC, TEMP and EDA inputs and passes through declared rates. Accuracy with MAX30102 ADC units and your device configuration still needs real wearable validation.
+The current upstream model requires EDA. The three-sensor wearable profile saves data and records an explicit skip, keeping the original samples intact. The opt-in `BACKEND_ENABLE_EDA=1` compatibility profile accepts real EDA in `eda_us` with `rates.eda_hz` and `quality.eda`; it is also usable in an isolated synthetic test. No EDA hardware is required to exercise the three-sensor path. The four-channel path maps samples to the existing service’s BVP, ACC, TEMP and EDA inputs and passes through declared rates. Accuracy with MAX30102 ADC units and your device configuration still needs real wearable validation.
 
 ## Verify the bridge
 

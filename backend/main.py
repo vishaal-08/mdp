@@ -32,23 +32,23 @@ def create_app(db_path=None, *, settings=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        app.state.device = str(UUID(config["SHADOW_DEVICE_ID"]))
-        app.state.user = str(UUID(config["SHADOW_USER_ID"]))
-        if config.get("SHADOW_SOURCE", "wearable") not in ("wearable", "synthetic"):
-            raise RuntimeError("SHADOW_SOURCE must be wearable or synthetic")
-        tokens = [config["SHADOW_" + role + "_TOKEN"] for role in ("DEVICE", "ML", "USER")]
+        app.state.device = str(UUID(config["BACKEND_DEVICE_ID"]))
+        app.state.user = str(UUID(config["BACKEND_USER_ID"]))
+        if config.get("BACKEND_SOURCE", "wearable") not in ("wearable", "synthetic"):
+            raise RuntimeError("BACKEND_SOURCE must be wearable or synthetic")
+        tokens = [config["BACKEND_" + role + "_TOKEN"] for role in ("DEVICE", "ML", "USER")]
         if len(set(tokens)) != 3 or any(len(token) < 24 for token in tokens):
             raise RuntimeError("Configure three distinct tokens of at least 24 characters")
         app.state.db = open_store(
-            Path(db_path or config.get("SHADOW_DB", "shadow.sqlite3")),
-            encode([app.state.device, app.state.user, config.get("SHADOW_SOURCE", "wearable")]),
+            Path(db_path or config.get("BACKEND_DB", "backend.sqlite3")),
+            encode([app.state.device, app.state.user, config.get("BACKEND_SOURCE", "wearable")]),
         )
         try:
             yield
         finally:
             app.state.db.dispose()
 
-    app = FastAPI(title="Shadow wearable backend", lifespan=lifespan)
+    app = FastAPI(title="Backend", lifespan=lifespan)
 
     def require(role):
         def check(auth: HTTPAuthorizationCredentials | None = Depends(credentials)):
@@ -56,9 +56,9 @@ def create_app(db_path=None, *, settings=None):
                 raise HTTPException(401, "A bearer token is required", headers={"WWW-Authenticate": "Bearer"})
             # Compare bytes so malformed non-ASCII credentials cannot cause a 500.
             actual = auth.credentials.encode()
-            if hmac.compare_digest(actual, config["SHADOW_" + role + "_TOKEN"].encode()):
+            if hmac.compare_digest(actual, config["BACKEND_" + role + "_TOKEN"].encode()):
                 return
-            if any(hmac.compare_digest(actual, config["SHADOW_" + other + "_TOKEN"].encode())
+            if any(hmac.compare_digest(actual, config["BACKEND_" + other + "_TOKEN"].encode())
                    for other in ("DEVICE", "ML", "USER") if other != role):
                 raise HTTPException(403, "Token role is not allowed")
             raise HTTPException(401, "Invalid bearer token", headers={"WWW-Authenticate": "Bearer"})
@@ -122,8 +122,8 @@ def create_app(db_path=None, *, settings=None):
     app.add_middleware(PayloadLimit)
 
     def device_record():
-        return {"device_id": app.state.device, "name": config.get("SHADOW_DEVICE_NAME", "Shadow ESP32"),
-                "source": config.get("SHADOW_SOURCE", "wearable")}
+        return {"device_id": app.state.device, "name": config.get("BACKEND_DEVICE_NAME", "ESP32"),
+                "source": config.get("BACKEND_SOURCE", "wearable")}
 
     def check_device(device_id):
         if str(device_id) != app.state.device:
@@ -152,7 +152,7 @@ def create_app(db_path=None, *, settings=None):
         check_device(device_id)
         if batch.source != device_record()["source"]:
             raise HTTPException(403, "Batch source differs from the device profile")
-        if batch.rates.eda_hz is not None and config.get("SHADOW_ENABLE_EDA") != "1":
+        if batch.rates.eda_hz is not None and config.get("BACKEND_ENABLE_EDA") != "1":
             raise HTTPException(422, "This device profile does not accept EDA")
         body = batch.wire()
         session = str(batch.session_id)
@@ -218,7 +218,7 @@ def create_app(db_path=None, *, settings=None):
         if cursor:
             try:
                 raw, signature = cursor.rsplit(".", 1)
-                expected = hmac.digest(config["SHADOW_ML_TOKEN"].encode(), raw.encode(), "sha256").hex()
+                expected = hmac.digest(config["BACKEND_ML_TOKEN"].encode(), raw.encode(), "sha256").hex()
                 position, *old_filters = json.loads(bytes.fromhex(raw))
                 if tuple(old_filters) != filters or not hmac.compare_digest(expected, signature):
                     raise ValueError
@@ -232,7 +232,7 @@ def create_app(db_path=None, *, settings=None):
                 (position, filters[0], filters[0], filters[1], filters[1], filters[2], filters[2], limit),
             ).mappings().all()
         raw = encode([rows[-1]["ordinal"] if rows else position, *filters]).encode().hex()
-        signature = hmac.digest(config["SHADOW_ML_TOKEN"].encode(), raw.encode(), "sha256").hex()
+        signature = hmac.digest(config["BACKEND_ML_TOKEN"].encode(), raw.encode(), "sha256").hex()
         return {"items": [get_window(row) for row in rows], "next_cursor": raw + "." + signature}
 
     @app.get("/api/v1/ml/windows/{window_id}", dependencies=[require("ML")])

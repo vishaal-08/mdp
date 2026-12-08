@@ -48,7 +48,7 @@ Suggested starting rates are 100 Hz PPG, 50 Hz acceleration, and 1 Hz temperatur
 
 ## Add GSR if the board supports it
 
-Scoring with the current ML service needs EDA. Ask the backend owner to enable `SHADOW_ENABLE_EDA=1` for an EDA-capable device. Add integer `rates.eda_hz` (1–32 Hz, start at 4 Hz), `quality.eda`, and `eda_us` with 10 × rate conductance samples in microsiemens (0–1000 µS) or null. Use calibrated conductance and share the conversion and electrode placement with ML. The backend also accepts uploads from devices without EDA.
+Scoring with the current ML service needs EDA. Ask the backend owner to enable `BACKEND_ENABLE_EDA=1` for an EDA-capable device. Add integer `rates.eda_hz` (1–32 Hz, start at 4 Hz), `quality.eda`, and `eda_us` with 10 × rate conductance samples in microsiemens (0–1000 µS) or null. Use calibrated conductance and share the conversion and electrode placement with ML. The backend also accepts uploads from devices without EDA.
 
 ## Check delivery
 

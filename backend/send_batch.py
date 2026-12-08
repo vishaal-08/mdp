@@ -13,9 +13,9 @@ def main():
     parser.add_argument("batch", type=Path)
     options = parser.parse_args()
     data = options.batch.read_bytes()
-    base = os.environ.get("SHADOW_URL", "http://127.0.0.1:8000").rstrip("/")
-    url = f"{base}/api/v1/devices/{os.environ['SHADOW_DEVICE_ID']}/batches"
-    headers = {"Authorization": f"Bearer {os.environ['SHADOW_DEVICE_TOKEN']}",
+    base = os.environ.get("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
+    url = f"{base}/api/v1/devices/{os.environ['BACKEND_DEVICE_ID']}/batches"
+    headers = {"Authorization": f"Bearer {os.environ['BACKEND_DEVICE_TOKEN']}",
                "Content-Type": "application/json"}
     with httpx.Client(timeout=15) as client:
         for attempt in range(5):

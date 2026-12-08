@@ -16,22 +16,22 @@ from backend.worker import calibrate, process_next
 @pytest.fixture
 def bridge(tmp_path):
     config = {
-        "SHADOW_DEVICE_ID": str(uuid4()), "SHADOW_USER_ID": str(uuid4()),
-        "SHADOW_SOURCE": "synthetic", "SHADOW_ENABLE_EDA": "1",
-        **{f"SHADOW_{role}_TOKEN": secrets.token_urlsafe(32) for role in ("DEVICE", "ML", "USER")},
+        "BACKEND_DEVICE_ID": str(uuid4()), "BACKEND_USER_ID": str(uuid4()),
+        "BACKEND_SOURCE": "synthetic", "BACKEND_ENABLE_EDA": "1",
+        **{f"BACKEND_{role}_TOKEN": secrets.token_urlsafe(32) for role in ("DEVICE", "ML", "USER")},
     }
     with TestClient(create_app(tmp_path / "bridge.sqlite3", settings=config)) as client:
         yield client, config
 
 
 def headers(config, role):
-    return {"Authorization": "Bearer " + config[f"SHADOW_{role}_TOKEN"]}
+    return {"Authorization": "Bearer " + config[f"BACKEND_{role}_TOKEN"]}
 
 
 def capture(client, config, *, count=6, purpose="monitoring", eda=False):
     session = str(uuid4())
     anchor = timestamp(datetime.now(timezone.utc) - timedelta(seconds=count * 10 + 15))
-    path = f"/api/v1/devices/{config['SHADOW_DEVICE_ID']}/batches"
+    path = f"/api/v1/devices/{config['BACKEND_DEVICE_ID']}/batches"
     for seq in range(count):
         batch = {
             "session_id": session, "session_started_at": anchor, "purpose": purpose,
@@ -54,17 +54,17 @@ def capture(client, config, *, count=6, purpose="monitoring", eda=False):
     return session
 
 
-def shadow_api(client, config):
+def backend_api(client, config):
     def forward(request):
         url = "/api/v1" + request.url.raw_path.decode()
         response = client.request(request.method, url, content=request.content,
                                   headers={**request.headers, **headers(config, "ML")})
         return httpx.Response(response.status_code, content=response.content)
-    return httpx.Client(base_url="http://shadow", transport=httpx.MockTransport(forward))
+    return httpx.Client(base_url="http://backend", transport=httpx.MockTransport(forward))
 
 
 def latest(client, config):
-    url = f"/api/v1/devices/{config['SHADOW_DEVICE_ID']}/latest"
+    url = f"/api/v1/devices/{config['BACKEND_DEVICE_ID']}/latest"
     response = client.get(url, headers=headers(config, "USER"))
     assert response.status_code == 200
     return response.json()
@@ -78,13 +78,13 @@ def test_three_sensor_batch_is_saved_and_worker_does_not_send_fabricated_eda(bri
         pytest.fail(f"Unexpected upstream request: {request.url}")
 
     path = tmp_path / "state.json"
-    with shadow_api(client, config) as shadow, httpx.Client(
+    with backend_api(client, config) as backend, httpx.Client(
         base_url="http://ml", transport=httpx.MockTransport(unexpected_request)
     ) as ml:
-        assert process_next(shadow, ml, path, "model-v1", 0.5)
-        assert not process_next(shadow, ml, path, "model-v1", 0.5)
+        assert process_next(backend, ml, path, "model-v1", 0.5)
+        assert not process_next(backend, ml, path, "model-v1", 0.5)
         with pytest.raises(ValueError, match="changing the threshold"):
-            process_next(shadow, ml, path, "model-v1", 0.7)
+            process_next(backend, ml, path, "model-v1", 0.7)
     view = latest(client, config)
     assert view["latest_reading"]["heart_rate_bpm"] == 72
     assert view["latest_prediction"]["status"] == "skipped"
@@ -103,11 +103,11 @@ def test_bridge_scores_with_unmodified_teammate_service(bridge, tmp_path, monkey
     client, config = bridge
     session = capture(client, config, count=18, purpose="calibration", eda=True)
     capture(client, config, eda=True)
-    with shadow_api(client, config) as shadow, TestClient(ml_app) as ml:
-        page = shadow.get("/ml/windows", params={"session_id": session, "purpose": "calibration"}).json()
+    with backend_api(client, config) as backend, TestClient(ml_app) as ml:
+        page = backend.get("/ml/windows", params={"session_id": session, "purpose": "calibration"}).json()
         ids = [page["items"][i]["window_id"] for i in (0, 6, 12)]
-        assert calibrate(shadow, ml, ids)["status"] == "calibrated"
-        assert process_next(shadow, ml, tmp_path / "state.json", "model-v1", 0.5)
+        assert calibrate(backend, ml, ids)["status"] == "calibrated"
+        assert process_next(backend, ml, tmp_path / "state.json", "model-v1", 0.5)
     prediction = latest(client, config)["latest_prediction"]
     assert prediction["status"] == "scored"
     assert prediction["source"] == "synthetic"
@@ -116,7 +116,7 @@ def test_bridge_scores_with_unmodified_teammate_service(bridge, tmp_path, monkey
 
 def test_rejects_oversized_upload_and_wrong_role(bridge):
     client, config = bridge
-    url = f"/api/v1/devices/{config['SHADOW_DEVICE_ID']}/batches"
+    url = f"/api/v1/devices/{config['BACKEND_DEVICE_ID']}/batches"
     oversized = client.post(url, content=b"x" * (128 * 1024 + 1), headers=headers(config, "DEVICE"))
     assert oversized.status_code == 413
     wrong_role = client.get("/api/v1/ml/windows", headers=headers(config, "DEVICE"))

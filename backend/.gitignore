@@ -3,6 +3,6 @@ __pycache__/
 *.sqlite3*
 .venv/
 
-shadow-worker.json
-shadow-worker.tmp
-shadow-worker.json.tmp
+*-worker.json
+*-worker.tmp
+*-worker.json.tmp
