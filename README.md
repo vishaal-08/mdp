@@ -11,3 +11,15 @@ The ESP32 sends sensor data to the backend. The backend stores it in SQLite, sen
 | AI-assisted work | [AGENTS.md](AGENTS.md) for setup and team ownership rules |
 
 Read [Basic working](basic_working.md) to follow one batch through the project. Use [Architecture](architecture.md) for the project legend, API endpoint guide, and file map.
+
+## Run the backend
+
+From the repository root on Windows, run this in PowerShell with Python 3.10 or newer:
+
+```powershell
+py backend/start.py
+```
+
+On Linux, run `python backend/start.py`. The launcher installs the dependencies and starts the API on port 8000. It prints the backend URL, device ID, and device token. Share those values privately with the ESP teammate.
+
+Keep `.env` to reuse the same settings on restart. Reserve the backend laptop's LAN IP on your router if the ESP32 uses that IP to connect. See [backend setup](backend/README.md) for the ML worker and calibration.
