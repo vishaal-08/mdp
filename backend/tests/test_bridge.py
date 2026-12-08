@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import create_app, timestamp
-from backend.worker import calibrate, prediction_for, process_next
+from backend.worker import calibrate, connection_problem, prediction_for, process_next
 
 
 @pytest.fixture
@@ -138,6 +138,25 @@ def test_rejects_oversized_upload_and_wrong_role(bridge):
     assert oversized.status_code == 413
     wrong_role = client.get("/api/v1/ml/windows", headers=headers(config, "DEVICE"))
     assert wrong_role.status_code == 403
+
+
+def test_connection_check_requires_backend_access_and_ml_readiness(bridge):
+    client, config = bridge
+    with (
+        backend_api(client, config) as backend,
+        httpx.Client(base_url="http://ml", transport=httpx.MockTransport(
+            lambda _request: httpx.Response(503)
+        )) as unavailable,
+        httpx.Client(base_url="http://ml", transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json={"status": "ok"})
+        )) as ready,
+    ):
+        assert connection_problem(backend, unavailable) == "ML connection check returned HTTP 503"
+        assert connection_problem(backend, ready) is None
+        with httpx.Client(base_url="http://backend/api/v1", transport=httpx.MockTransport(
+            lambda _request: httpx.Response(401)
+        )) as unauthorized:
+            assert connection_problem(unauthorized, ready) == "Backend connection check returned HTTP 401"
 
 
 def test_calibration_requires_three_distinct_windows():

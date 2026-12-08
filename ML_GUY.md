@@ -1,77 +1,39 @@
-# ML handoff
+# Run the backend and ML together
 
-I’ve made my backend work with your current ML API and tested calibration and scoring with your shipped model on synthetic data. We can use your existing endpoints for the first run. Our next job is to get both services running together and make sure they work with a real ESP32 capture.
+I’ve tested our backend with your existing ML API and bundled model. The two codebases already match for calibration and prediction, so we can keep them in separate folders and run them as separate services. The software test uses synthetic data and needs no ESP32.
 
-## What I need from you
+## 1. Start ML from your checkout
 
-1. **Start your ML service** from your own [ML checkout](https://github.com/kshitij-glitch/stress-ml-pipeline/tree/67e42265f3991768b58044d439fbffd69510bccf). Use your Python environment and keep the user models folder writable so calibration survives a restart.
+Clone [`stress-ml-pipeline`](https://github.com/kshitij-glitch/stress-ml-pipeline) alongside `mdp`. From the ML folder, create its own Python environment and start the service. This PowerShell example uses Python 3.11, which we used for the integration test.
 
-   ```sh
-   export STRESS_USER_MODELS_DIR=/path/to/private/runtime/models
-   python -m uvicorn src.api:app --host 127.0.0.1 --port 8001
-   ```
-
-   Port 8000 is for the backend. If you’re running ML on a different computer, bind it to a private address my worker can reach and send me the base URL. I’ll set `STRESS_ML_URL` on my side. Check `GET /health` first to make sure the service can load the model.
-
-2. **Help me check a real capture.** Ask the ESP teammate for three minutes of good resting data with PPG, acceleration, skin temperature, and EDA. I’ll use that capture to run calibration. Then we’ll try one clean monitoring window and one with movement. Please check that the actual sample rates, IR counts, and EDA units make sense for your model and tell me which artifact and decision threshold to use.
-3. **Tell me what you see if something fails.** Send me the endpoint, HTTP status, and the relevant error from your ML terminal. I can match that against the window ID in my worker log. Leave raw sensor samples and tokens out of shared logs.
-
-## What my worker sends
-
-I handle the ESP uploads and keep the original batches in SQLite. My worker sends `user_id` and `signals` to `POST /calibrate` for the three-minute resting capture. For `POST /predict`, it sends one 60-second monitoring window with the same fields, plus `threshold` and `rolling_ema_alpha: 0.0`.
-
-| Key in `signals` | What you get | Suggested ESP rate |
-| --- | --- | --- |
-| `BVP` | MAX30102 raw IR counts | 100 Hz |
-| `ACC` | XYZ acceleration in g, including gravity | 50 Hz |
-| `TEMP` | Skin temperature in °C | 1 Hz |
-| `EDA` | Calibrated GSR conductance in µS | 4 Hz |
-
-The worker sends the actual rates in `signals.sampling_rates` using the same four uppercase keys. It passes the samples through as captured. Your training defaults are 64 Hz BVP, 32 Hz ACC, 4 Hz TEMP, and 4 Hz EDA, so please let me know if the ESP data needs conversion or resampling.
-
-## What your service returns
-
-Your API already returns the fields I need. For `POST /calibrate`, keep the successful response with `"status": "calibrated"`. For `POST /predict`, return HTTP 200 with one entry in `windows` for the 60 seconds I sent. Here’s the part my worker reads:
-
-```json
-{
-  "windows": [
-    {
-      "start_sec": 0,
-      "end_sec": 60,
-      "stress_prob": 0.72,
-      "is_high_motion": false
-    }
-  ]
-}
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn src.api:app --host 127.0.0.1 --port 8001
 ```
 
-The probability must be a number from 0 to 1, and `is_high_motion` must be `true` or `false`. Your existing response can keep its other fields. I use our agreed threshold to set the stress label, save the result against my window ID in SQLite, and serve it to the dashboard. If you flag high motion, I save a skip. If your API returns its current missing-baseline 404, I save a calibration-required skip. When required samples are missing or noisy, my worker skips before calling ML.
+On Linux, use `python3.11` to create the environment and `.venv/bin/python` to run pip and Uvicorn. The service uses the bundled model by default. Check `http://127.0.0.1:8001/health` to confirm it can load the model. If you run ML on another machine, send me the private URL that my worker can reach.
 
-## Try it together without hardware
+## 2. Start the backend and worker from our checkout
 
-Once your service is up, I can run `python backend/start.py --demo --ml-url http://127.0.0.1:8001` from my backend checkout. It sends synthetic calibration and monitoring data, then prints what the dashboard would see. Please use a separate `STRESS_USER_MODELS_DIR` for this run because the demo creates a baseline for a new synthetic user. If I leave out `--ml-url`, the backend uses a fixed mock score for a quick check on my side.
+From `mdp`, start the backend in one terminal and the worker in another:
 
-## Quick connection check
-
-From the backend repository on the machine running the worker, run this with the actual ML URL. On Windows, use `py` if needed.
-
-```sh
-python -m backend.diagnose --ml http://127.0.0.1:8001
+```powershell
+py backend/start.py
 ```
 
-If TCP fails, check the ML process, address, firewall, and port. If `/health` returns 500, check the ML server log and model artifact path. I can run `python -m backend.worker --debug` to see which request or window failed. See the [backend setup guide](backend/README.md) for the worker and calibration commands.
+```powershell
+py backend/start.py --worker --ml-url http://127.0.0.1:8001
+```
 
-## ML follow-ups
+Use `python` in place of `py` on Linux. The worker prints **Connected to ML** after it verifies backend access and the ML health check. You can start ML after the worker and watch for that line. Use the private ML URL in the worker command if ML runs on a different machine.
 
+## Try a software-only prediction
 
-Reviewed upstream `main` at `67e4226`. Our backend can calibrate and score synthetic four-channel data with the shipped model. These changes belong in the separate ML repository.
+With the ML server running, use this from `mdp`:
 
-| Issue | What to change |
-| --- | --- |
-| An invalid sampling rate can crash a request. A zero rate returned HTTP 500 during the review. | Require positive integer rates for all four signals. Validate finite samples, XYZ shape, and compatible channel durations before computing features. Return a field-specific 400 or 422 for bad input. Add API tests for invalid rates and mismatched lengths. |
-| The repository describes a three-minute baseline, but the ML API accepts shorter recordings. | Enforce and document the intended minimum in `/calibrate` and test the boundary. The backend already sends a full three-minute resting capture. |
-| Missing calibration is identified by the wording of a 404 error. | Agree on a stable error code such as `calibration_required` with the backend owner before changing the response. Keep route errors and unrelated missing files distinct from a missing baseline. |
-| The shipped model embeds scikit-learn version `1.9.1`, while the dependency file allows older versions. SciPy and HTTPX are also used directly by feature extraction and API tests, respectively. | Publish a tested dependency set for the artifact, declare direct dependencies, and add a clean-install test that loads the shipped model through `/health` and scores a window. |
-| The API accepts free-form user IDs and writes user model files based on them. | Validate IDs before using them for file storage, restrict access to authorized callers, and keep the service on a private interface. The backend sends its own configured UUID. |
-| The shipped model uses Empatica E4 inputs. The live ESP32 sends MAX30102 IR counts and different sampling rates. | Validate signal conversion, feature ranges, motion thresholds, and prediction quality with real four-channel captures. Share supported rates and units. For hardware without EDA, provide a separately validated model and input contract before enabling scoring. |
+```powershell
+py backend/start.py --demo --ml-url http://127.0.0.1:8001
+```
+
+It sends synthetic calibration and monitoring data, then prints the dashboard response. For demo runs, point `STRESS_USER_MODELS_DIR` on the ML server at a separate writable folder for the synthetic baseline. See the [backend guide](backend/README.md) for calibration, diagnostics, and live runs.

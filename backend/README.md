@@ -50,7 +50,9 @@ export STRESS_USER_MODELS_DIR=/path/to/private/runtime/models
 python -m uvicorn src.api:app --host 127.0.0.1 --port 8001
 ```
 
-From the MDP checkout, in another terminal with the same backend settings:
+If you used the backend launcher, open a second terminal in the MDP checkout and run `py backend/start.py --worker --ml-url http://127.0.0.1:8001` on Windows. Use `python` on Linux. The launcher reuses the saved settings. The worker prints **Connected to ML** once the backend accepts its token and the ML health check reports ready.
+
+For manual setup, use the MDP checkout in another terminal with the same backend settings:
 
 ```sh
 export STRESS_ML_URL=http://127.0.0.1:8001

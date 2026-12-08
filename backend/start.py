@@ -86,11 +86,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", help="Backend URL to save on first setup (for example http://192.168.1.50:8000)")
     parser.add_argument("--debug", action="store_true", help="Show detailed backend logs")
-    parser.add_argument("--demo", action="store_true", help="Run the software-only demo")
-    parser.add_argument("--ml-url", help="Use a running ML service in demo mode")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--demo", action="store_true", help="Run the software-only demo")
+    mode.add_argument("--worker", action="store_true", help="Run the ML worker with the saved backend settings")
+    parser.add_argument("--ml-url", help="ML service URL for the demo or worker")
     args = parser.parse_args()
-    if args.ml_url and not args.demo:
-        parser.error("--ml-url requires --demo")
+    if args.ml_url and not (args.demo or args.worker):
+        parser.error("--ml-url requires --demo or --worker")
     os.chdir(ROOT)
 
     try:
@@ -109,6 +111,14 @@ def main():
             if args.ml_url:
                 command.extend(["--ml-url", args.ml_url])
             return subprocess.call(command)
+        if args.worker:
+            command = [str(python), "-m", "backend.worker"]
+            if args.debug:
+                command.append("--debug")
+            worker_env = {**os.environ, **settings}
+            if args.ml_url:
+                worker_env["STRESS_ML_URL"] = args.ml_url
+            return subprocess.call(command, env=worker_env)
         print(f"Backend URL: {settings['BACKEND_URL']}")
         print(f"Device ID: {settings['BACKEND_DEVICE_ID']}")
         print(f"Device token: {settings['BACKEND_DEVICE_TOKEN']}", flush=True)

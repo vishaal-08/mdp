@@ -159,6 +159,25 @@ def calibrate(backend, ml, window_ids):
                         json={"user_id": windows[0]["user_id"], "signals": signals})
 
 
+def connection_problem(backend, ml):
+    service = "Backend"
+    try:
+        backend.get("/ml/windows", params={"limit": 1}, timeout=3).raise_for_status()
+        service = "ML"
+        response = ml.get("/health", timeout=3)
+        response.raise_for_status()
+        health = response.json()
+        if not isinstance(health, dict) or health.get("status") != "ok":
+            return "ML health check did not report ready"
+    except httpx.HTTPStatusError as exc:
+        return f"{service} connection check returned HTTP {exc.response.status_code}"
+    except httpx.RequestError as exc:
+        return f"{service} not connected ({type(exc).__name__})"
+    except ValueError:
+        return "ML health check returned invalid JSON"
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true", help="Drain the current monitoring backlog and exit")
@@ -181,13 +200,27 @@ def main():
         if args.calibrate:
             print(calibrate(backend, ml, args.calibrate))
             return
+        connected = False
+        last_problem = None
+        next_check = 0
         while True:
+            if not connected and time.monotonic() >= next_check:
+                problem = connection_problem(backend, ml)
+                if problem is None:
+                    connected = True
+                    last_problem = None
+                    logger.info("Connected to ML")
+                elif problem != last_problem:
+                    logger.warning("%s. Retrying the connection check.", problem)
+                    last_problem = problem
+                next_check = time.monotonic() + 5
             try:
                 if process_next(backend, ml, path, version, threshold):
                     continue
             except httpx.HTTPError as exc:
                 if args.once or isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (429, 500, 502, 503, 504):
                     raise
+                connected = False
                 logger.warning("Retrying in 5 seconds after %s", type(exc).__name__)
             if args.once:
                 return
