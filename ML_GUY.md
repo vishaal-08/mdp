@@ -46,3 +46,20 @@ python -m backend.diagnose --ml http://127.0.0.1:8001
 Run this from the backend repository root, or open `http://127.0.0.1:8001/health` in a browser on the service host. When ML runs on another machine, use its private hostname or LAN IP from the worker host. A successful health check confirms the service can load the model. Calibration and scoring still need their own test.
 
 If TCP fails, check the ML process, bind address, firewall, and port. If HTTP returns `500`, check the ML server terminal and artifact path. Run `python -m backend.worker --debug` on the worker host to see which window failed and whether the failure came from the backend or ML. Share the service status and window UUID for debugging.
+
+## Issues to fix in the ML service
+
+Reviewed upstream `main` at `67e4226`. Our backend can calibrate and score synthetic four-channel data with the shipped model. These changes belong in the separate ML repository.
+
+| Issue | What to change |
+| --- | --- |
+| An invalid sampling rate can crash a request. A zero rate returned HTTP 500 during the review. | Require positive integer rates for all four signals. Validate finite samples, XYZ shape, and compatible channel durations before computing features. Return a field-specific 400 or 422 for bad input. Add API tests for invalid rates and mismatched lengths. |
+| The repository describes a three-minute baseline, but the ML API accepts shorter recordings. | Enforce and document the intended minimum in `/calibrate` and test the boundary. The backend already sends a full three-minute resting capture. |
+| Missing calibration is identified by the wording of a 404 error. | Agree on a stable error code such as `calibration_required` with the backend owner before changing the response. Keep route errors and unrelated missing files distinct from a missing baseline. |
+| The shipped model embeds scikit-learn version `1.9.1`, while the dependency file allows older versions. SciPy and HTTPX are also used directly by feature extraction and API tests, respectively. | Publish a tested dependency set for the artifact, declare direct dependencies, and add a clean-install test that loads the shipped model through `/health` and scores a window. |
+| The API accepts free-form user IDs and writes user model files based on them. | Validate IDs before using them for file storage, restrict access to authorized callers, and keep the service on a private interface. The backend sends its own configured UUID. |
+| The shipped model uses Empatica E4 inputs. The live ESP32 sends MAX30102 IR counts and different sampling rates. | Validate signal conversion, feature ranges, motion thresholds, and prediction quality with real four-channel captures. Share supported rates and units. For hardware without EDA, provide a separately validated model and input contract before enabling scoring. |
+
+When running both services on one machine, keep the backend on port 8000 and ML on 8001. If ML runs on a different machine, bind it to a private address reachable from the worker and set `STRESS_ML_URL` on the backend host.
+
+The backend now preserves the HTTP error for a wrong ML URL even when a gateway returns plain text. It records `calibration_required` only for the current ML service's missing-baseline response. ML source, artifacts, and user models stay in the teammate's checkout.

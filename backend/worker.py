@@ -53,6 +53,16 @@ def request_json(client, method, path, *, service="backend", **kwargs):
         raise
 
 
+def missing_baseline(response):
+    if response.status_code != 404:
+        return False
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and str(body.get("detail", "")).startswith("No calibrated baseline found")
+
+
 def prediction_for(detail, ml, version, threshold):
     window = detail["window"]
     signals, reason = prepare(detail["batches"])
@@ -62,9 +72,7 @@ def prediction_for(detail, ml, version, threshold):
             "user_id": window["user_id"], "signals": signals,
             "threshold": threshold, "rolling_ema_alpha": 0.0,
         })
-        if response.status_code == 404 and str(response.json().get("detail", "")).startswith(
-            "No calibrated baseline found"
-        ):
+        if missing_baseline(response):
             reason = "calibration_required"
         else:
             response.raise_for_status()
@@ -73,8 +81,10 @@ def prediction_for(detail, ml, version, threshold):
                 raise ValueError("The upstream model must return one 60-second result per backend window")
             row = rows[0]
             prob = row["stress_prob"]
-            if not isinstance(prob, (int, float)) or not math.isfinite(prob) or not 0 <= prob <= 1:
+            if type(prob) not in (int, float) or not math.isfinite(prob) or not 0 <= prob <= 1:
                 raise ValueError("Invalid upstream probability")
+            if not isinstance(row["is_high_motion"], bool):
+                raise ValueError("Invalid upstream motion flag")
             if row["is_high_motion"]:
                 reason = "high_motion"
             else:

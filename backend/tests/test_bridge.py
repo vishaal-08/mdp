@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.main import create_app, timestamp
-from backend.worker import calibrate, process_next
+from backend.worker import calibrate, prediction_for, process_next
 
 
 @pytest.fixture
@@ -104,6 +104,9 @@ def test_bridge_scores_with_unmodified_teammate_service(bridge, tmp_path, monkey
     session = capture(client, config, count=18, purpose="calibration", eda=True)
     capture(client, config, eda=True)
     with backend_api(client, config) as backend, TestClient(ml_app) as ml:
+        monitoring = backend.get("/ml/windows", params={"purpose": "monitoring"}).json()["items"][0]
+        detail = backend.get(f"/ml/windows/{monitoring['window_id']}").json()
+        assert prediction_for(detail, ml, "model-v1", 0.5)["reason"] == "calibration_required"
         page = backend.get("/ml/windows", params={"session_id": session, "purpose": "calibration"}).json()
         ids = [page["items"][i]["window_id"] for i in (0, 6, 12)]
         assert calibrate(backend, ml, ids)["status"] == "calibrated"
@@ -112,6 +115,20 @@ def test_bridge_scores_with_unmodified_teammate_service(bridge, tmp_path, monkey
     assert prediction["status"] == "scored"
     assert prediction["source"] == "synthetic"
     assert 0 <= prediction["stress_probability"] <= 1
+
+
+def test_wrong_ml_route_surfaces_http_error_without_advancing_checkpoint(bridge, tmp_path):
+    client, config = bridge
+    capture(client, config, eda=True)
+    state = tmp_path / "worker.json"
+    with backend_api(client, config) as backend, httpx.Client(
+        base_url="http://ml",
+        transport=httpx.MockTransport(lambda _request: httpx.Response(404, text="Not found")),
+    ) as ml:
+        with pytest.raises(httpx.HTTPStatusError) as error:
+            process_next(backend, ml, state, "model-v1", 0.5)
+    assert error.value.response.status_code == 404
+    assert not state.exists()
 
 
 def test_rejects_oversized_upload_and_wrong_role(bridge):
