@@ -1,5 +1,7 @@
 # Shadow ESP32 to stress-ML bridge
 
+Start with the [project README](../README.md) for the team handoffs and the [dashboard API guide](../DASHBOARD.md) for response fields.
+
 The ESP32 pushes ten-second JSON batches over HTTP to Shadow, directly or through Android. Shadow stores immutable batches in SQLite. A separate worker polls Shadow for 60-second windows and calls the teammate’s private ML API. The worker submits a prediction or skip to Shadow, which stores it with the window ID. The worker and ESP32 never open SQLite.
 
 This is a single-device pilot. Its API implements ingest, ML window listing and details, prediction writes, device listing and the latest dashboard snapshot. Historical dashboard and user feedback endpoints in the handover design are outside this bridge. The existing Shadow ESP-IDF BLE service emits stress events. An ESP32 HTTP uploader or Android raw-sample relay must send batches using the endpoint below.
@@ -39,13 +41,15 @@ export STRESS_ML_URL=http://127.0.0.1:8001
 python -m backend.worker
 ```
 
-Run one instance per checkpoint file. The worker retries transient failures. It persists the exact result before submitting it, so a restart after an ambiguous response can replay it. Use a new model version and new checkpoint when changing threshold, calibration or artifact identity. For a compatible four-stream device, calibrate first with three contiguous, non-overlapping 60-second windows from a single capture session tagged `calibration`:
+Run one instance per checkpoint file. The worker retries transient failures. It persists the exact result before submitting it, so a restart after an ambiguous response can replay it. Use a new `SHADOW_MODEL_VERSION` and `SHADOW_WORKER_STATE` when changing threshold, calibration, or artifact identity. A fresh checkpoint reads the monitoring backlog from the start. Keep the existing checkpoint for ordinary restarts. For a compatible four-stream device, calibrate before starting the monitoring worker. Use three contiguous, non-overlapping 60-second windows from a single capture session tagged `calibration`:
 
 ```sh
 python -m backend.worker --calibrate WINDOW_ID_0 WINDOW_ID_60 WINDOW_ID_120
 ```
 
 Use `GET /api/v1/ml/windows?purpose=calibration&session_id=SESSION_UUID` with the ML token to find those IDs.
+
+A result with `calibration_required` is stored as a skip for that model version. To process those windows after calibration, start the worker with a new model version and checkpoint.
 
 ## Send a batch
 

@@ -5,3 +5,4 @@ __pycache__/
 
 shadow-worker.json
 shadow-worker.tmp
+shadow-worker.json.tmp

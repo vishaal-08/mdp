@@ -75,7 +75,7 @@ def prediction_for(detail, ml, version, threshold):
 
 def save_state(path, state):
     path.parent.mkdir(parents=True, exist_ok=True)
-    scratch = path.with_suffix(".tmp")
+    scratch = path.with_name(path.name + ".tmp")
     with scratch.open("w", encoding="utf-8") as handle:
         json.dump(state, handle)
         handle.flush()
@@ -87,6 +87,8 @@ def process_next(shadow, ml, path, version, threshold):
     state = json.loads(path.read_text()) if path.exists() else {}
     if state.get("version", version) != version:
         raise ValueError("Use a separate checkpoint for each model version")
+    if state.get("threshold", threshold) != threshold:
+        raise ValueError("Use a new model version and checkpoint when changing the threshold")
     if "pending" not in state:
         params = {"purpose": "monitoring", "limit": 1}
         if state.get("cursor"):
@@ -96,15 +98,17 @@ def process_next(shadow, ml, path, version, threshold):
             return False
         window_id = page["items"][0]["window_id"]
         detail = request_json(shadow, "GET", f"/ml/windows/{window_id}")
-        state.update(version=version, next_cursor=page["next_cursor"],
+        state.update(version=version, threshold=threshold, next_cursor=page["next_cursor"],
                      pending=prediction_for(detail, ml, version, threshold))
         save_state(path, state)
     request_json(shadow, "POST", "/ml/predictions", json=state["pending"])
-    save_state(path, {"version": version, "cursor": state["next_cursor"]})
+    save_state(path, {"version": version, "threshold": threshold, "cursor": state["next_cursor"]})
     return True
 
 
 def calibrate(shadow, ml, window_ids):
+    if len(window_ids) != 3 or len(set(window_ids)) != 3:
+        raise ValueError("Use three distinct calibration windows")
     details = [request_json(shadow, "GET", f"/ml/windows/{window_id}") for window_id in window_ids]
     details.sort(key=lambda detail: detail["window"]["start_at"])
     windows = [detail["window"] for detail in details]

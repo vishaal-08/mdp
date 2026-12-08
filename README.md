@@ -1,9 +1,13 @@
-# MDP wearable backend
+# MDP wearable stress monitoring
 
-The backend and ML bridge are ready for an integration pilot. Three integration tests passed, including scoring with the existing ML service on synthetic data. Live wearable scoring still needs a real-device check.
+The ESP32 sends sensor data to the backend. The backend stores it in SQLite, sends 60-second windows to the ML service, and gives the dashboard the latest readings and stress result.
 
-- [ESP guy](ESP_GUY.md) — What to send, in what format, and how to test the upload.
-- [ML guy](ML_GUY.md) — How to run the service, calibrate a user, and validate the model on wearable data.
-- [Backend setup](backend/README.md) — Start Shadow, SQLite and the ML worker.
+| If you work on | Start here |
+| --- | --- |
+| ESP32 or Android relay | [ESP handoff](ESP_GUY.md) for the upload URL, JSON fields, and retries |
+| Stress model and calibration | [ML handoff](ML_GUY.md) for the service inputs, outputs, and wearable validation |
+| Dashboard | [Dashboard API](DASHBOARD.md) for fetching and displaying readings and results |
+| Backend | [Backend setup](backend/README.md) for running and testing the API and worker |
+| AI-assisted work | [AGENTS.md](AGENTS.md) for setup and team ownership rules |
 
-The ESP32 sends batches to Shadow. The worker reads stored windows, calls the ML service, and returns predictions to Shadow.
+Read [Basic working](basic_working.md) to follow one batch through the project. Use [Architecture](architecture.md) to find the file responsible for each step.

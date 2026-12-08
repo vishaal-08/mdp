@@ -83,6 +83,8 @@ def test_three_sensor_batch_is_saved_and_worker_does_not_send_fabricated_eda(bri
     ) as ml:
         assert process_next(shadow, ml, path, "model-v1", 0.5)
         assert not process_next(shadow, ml, path, "model-v1", 0.5)
+        with pytest.raises(ValueError, match="changing the threshold"):
+            process_next(shadow, ml, path, "model-v1", 0.7)
     view = latest(client, config)
     assert view["latest_reading"]["heart_rate_bpm"] == 72
     assert view["latest_prediction"]["status"] == "skipped"
@@ -119,3 +121,9 @@ def test_rejects_oversized_upload_and_wrong_role(bridge):
     assert oversized.status_code == 413
     wrong_role = client.get("/api/v1/ml/windows", headers=headers(config, "DEVICE"))
     assert wrong_role.status_code == 403
+
+
+def test_calibration_requires_three_distinct_windows():
+    window_id = str(uuid4())
+    with pytest.raises(ValueError, match="three distinct"):
+        calibrate(None, None, [window_id] * 3)

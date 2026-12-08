@@ -284,6 +284,8 @@ def create_app(db_path=None, *, settings=None):
     def latest(device_id: UUID):
         check_device(device_id)
         with app.state.db.connect() as db:
+            # SQLite needs an explicit read transaction to share a snapshot across SELECTs.
+            db.exec_driver_sql("BEGIN")
             batch = db.exec_driver_sql("SELECT * FROM batches ORDER BY end DESC,id DESC LIMIT 1").mappings().first()
             received = db.exec_driver_sql("SELECT max(received) FROM batches").scalar()
             row = db.exec_driver_sql("""SELECT p.*,w.session,w.start,w.end

@@ -6,3 +6,4 @@ __pycache__/
 *.sqlite3*
 shadow-worker.json
 shadow-worker.tmp
+shadow-worker.json.tmp
