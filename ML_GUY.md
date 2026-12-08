@@ -4,7 +4,7 @@ I’ve tested our backend with your existing ML API and bundled model. The two c
 
 ## 1. Start ML from your checkout
 
-Clone [`stress-ml-pipeline`](https://github.com/kshitij-glitch/stress-ml-pipeline) alongside `mdp`. From the ML folder, create its own Python environment and start the service. This PowerShell example uses Python 3.11, which we used for the integration test.
+Clone [`stress-ml-pipeline`](https://github.com/kshitij-glitch/stress-ml-pipeline) alongside `mdp` or into its ignored `ml/` folder. From the ML folder, create its own Python environment and start the service. This PowerShell example uses Python 3.11, which we used for the integration test.
 
 ```powershell
 py -3.11 -m venv .venv

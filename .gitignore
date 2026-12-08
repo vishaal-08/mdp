@@ -7,3 +7,6 @@ __pycache__/
 *-worker.json
 *-worker.tmp
 *-worker.json.tmp
+
+# Independent local checkout of the teammate's ML service.
+/ml/

@@ -6,11 +6,19 @@ The ESP32 sends sensor data to the backend. The backend stores it in SQLite, sen
 | --- | --- |
 | ESP32 or Android relay | [ESP handoff](ESP_GUY.md) for the upload URL, JSON fields, and retries |
 | Stress model and calibration | [ML handoff](ML_GUY.md) for the service inputs, outputs, and wearable validation |
-| Dashboard | [Dashboard API](DASHBOARD.md) for fetching and displaying readings and results |
+| Dashboard | [PhysioSense setup](dashboard/README.md) to run the Streamlit app and [Dashboard API](DASHBOARD.md) for the backend contract |
 | Backend | [Backend setup](backend/README.md) for running and testing the API and worker |
 | AI-assisted work | [AGENTS.md](AGENTS.md) for setup and team ownership rules |
 
 Read [Basic working](basic_working.md) to follow one batch through the project. Use [Architecture](architecture.md) for the project legend, API endpoint guide, and file map.
+
+The ML service can run from an independent local checkout inside this project:
+
+```sh
+git clone https://github.com/kshitij-glitch/stress-ml-pipeline.git ml
+```
+
+See [ML setup](ML_GUY.md) for how to start it alongside the backend.
 
 ## Run the backend
 

@@ -1,5 +1,7 @@
 # Dashboard handoff
 
+The [PhysioSense Streamlit dashboard](dashboard/README.md) supports demo data and live MDP snapshots.
+
 Ask the backend owner for the base URL and dashboard user token. Fetch the device ID from `GET /api/v1/devices`, or use the provisioned ID. Both read endpoints use `Authorization: Bearer <user-token>`.
 
 ```sh
