@@ -30,7 +30,8 @@ DEFAULT_SETTINGS = {"url": os.getenv("PHYSIOSENSE_BACKEND_URL", "http://127.0.0.
                     "protocol": "MDP", "token": "", "device_id": ""}
 SERVER_TOKEN = os.getenv("PHYSIOSENSE_BACKEND_TOKEN", "")
 FEEDBACK = ("Matches how I feel", "I feel relaxed", "I’m physically active", "I feel stressed")
-COLORS = {"heart_rate": "#166954", "temperature": "#975924", "motion": "#536a9d", "eda": "#725a83"}
+PLOT_SURFACE, PLOT_GRID, PLOT_TEXT = "#f9f9fb", "#ddd7e8", "#5d5869"
+COLORS = {"heart_rate": "#55466d", "temperature": "#79597e", "motion": "#63567f", "eda": "#4e4760"}
 
 
 def html(markup):
@@ -265,16 +266,16 @@ def line_chart(rows, metric, key, height=244, history=False):
     fig = go.Figure(go.Scatter(
         x=timestamps, y=series, mode="lines" if len(series) > 1 else "markers",
         line={"color": color, "width": 2.5}, fill="tozeroy" if metric == "motion" else None,
-        fillcolor="rgba(22,105,84,0.07)", connectgaps=False,
+        fillcolor="rgba(165,155,190,0.20)", connectgaps=False,
         hovertemplate="%{y:.2f} " + unit + "<extra></extra>",
     ))
     fig.update_layout(
-        height=height, margin={"l": 4, "r": 10, "t": 8, "b": 2}, paper_bgcolor="white",
-        plot_bgcolor="white", font={"family": "Arial, sans-serif", "size": 11, "color": "#53645d"},
-        hoverlabel={"bgcolor": "#19362d", "font_color": "#fff"}, hovermode="closest",
+        height=height, margin={"l": 4, "r": 10, "t": 8, "b": 2}, paper_bgcolor=PLOT_SURFACE,
+        plot_bgcolor=PLOT_SURFACE, font={"family": "Arial, sans-serif", "size": 11, "color": PLOT_TEXT},
+        hoverlabel={"bgcolor": "#25242a", "font_color": PLOT_SURFACE}, hovermode="closest",
         xaxis={"showgrid": False, "tickformat": "%b %d" if history else "%H:%M:%S", "nticks": 6,
-               "linecolor": "#e0e6df", "showline": True, "automargin": True},
-        yaxis={"gridcolor": "#e9eee8", "zeroline": False, "nticks": 5, "automargin": True,
+               "linecolor": PLOT_GRID, "showline": True, "automargin": True},
+        yaxis={"gridcolor": PLOT_GRID, "zeroline": False, "nticks": 5, "automargin": True,
                "ticksuffix": f" {unit}"},
     )
     st.plotly_chart(fig, width="stretch", theme=None, key=key, config={"displayModeBar": False, "scrollZoom": False})
@@ -372,14 +373,14 @@ def baseline_page(reading):
                  if (reading or {}).get(key) is not None and baseline.get(key)]
         if pairs:
             fig = go.Figure(go.Bar(y=[item[0] for item in pairs], x=[item[1] for item in pairs],
-                                   orientation="h", marker_color="#267258",
+                                   orientation="h", marker_color="#66557e",
                                    hovertemplate="%{x:.1f}%<extra></extra>"))
-            fig.add_vline(x=100, line_dash="dot", line_color="#475a50")
-            fig.update_layout(height=230, paper_bgcolor="white", plot_bgcolor="white",
+            fig.add_vline(x=100, line_dash="dot", line_color="#514761")
+            fig.update_layout(height=230, paper_bgcolor=PLOT_SURFACE, plot_bgcolor=PLOT_SURFACE,
                               margin={"l": 5, "r": 12, "t": 10, "b": 5},
-                              xaxis={"ticksuffix": "%", "gridcolor": "#e9eee8", "automargin": True},
+                              xaxis={"ticksuffix": "%", "gridcolor": PLOT_GRID, "automargin": True},
                               yaxis={"autorange": "reversed", "automargin": True},
-                              font={"color": "#53645d", "size": 11})
+                              font={"color": PLOT_TEXT, "size": 11})
             st.plotly_chart(fig, theme=None, width="stretch", key="baseline_plot", config={"displayModeBar": False})
         else:
             empty("No comparison yet", "Capture a reference after a valid reading comes in.")
@@ -429,8 +430,8 @@ def history_page():
         ) + "</tr>" for item in report)
         report_html = (
             '<!doctype html><html lang="en"><meta charset="utf-8"><title>PhysioSense readings</title>'
-            '<style>body{max-width:1000px;margin:2rem auto;padding:0 1rem;color:#182822;font:14px system-ui}'
-            'table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #dfe6dd;'
+            '<style>body{max-width:1000px;margin:2rem auto;padding:0 1rem;color:#25242a;font:14px system-ui}'
+            'table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #d5cfe1;'
             'text-align:left;padding:8px}tr{break-inside:avoid}</style>'
             f'<h1>PhysioSense readings</h1><p>{escape(S.mode)} · {escape(period or "Today")}</p>'
             f'<table><thead><tr>{heading}</tr></thead><tbody>{body}</tbody></table></html>'
