@@ -6,7 +6,21 @@ The ESP32 pushes ten-second JSON batches over HTTP to the backend, directly or t
 
 This is a single-device pilot. Its API implements ingest, ML window listing and details, prediction writes, device listing and the latest dashboard snapshot. Historical dashboard and user feedback endpoints in the handover design are outside this bridge. An ESP32 HTTP uploader or Android raw-sample relay must send batches using the endpoint below.
 
-## Start the backend
+## Start the backend on Windows or Linux
+
+Install Python 3.10 or newer. Open a terminal in the repository root and run:
+
+```powershell
+py backend/start.py
+```
+
+On Linux, use `python backend/start.py`. The launcher creates `.venv`, installs the dependencies, and starts the API on port 8000. It prints the backend URL, device ID, and device token. Give those three values to the ESP teammate privately. Press Ctrl+C to stop the server.
+
+The first run saves the credentials and URL in `.env`. Reuse this file on every run. By default the launcher detects the laptop's LAN IP once and saves it. Reserve that IP on your router, or provide a stable address on first setup, for example `py backend/start.py --url http://192.168.1.50:8000`. On Windows, allow Python through the firewall for your private network if the ESP32 cannot connect. Use HTTPS for deployed access.
+
+The local API docs are at `http://127.0.0.1:8000/docs`. The ML worker starts separately using the instructions below.
+
+## Manual backend setup
 
 For an existing installation, update your environment variable names to the `BACKEND_*` names shown below. Set `BACKEND_DB` and `BACKEND_WORKER_STATE` to the paths you already use, and carry over the same IDs and tokens. Generate fresh values only when provisioning a new installation.
 
