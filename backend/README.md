@@ -8,6 +8,8 @@ The ESP32 pushes ten-second JSON batches over HTTP to the backend, directly or t
 
 Run the one-line installer from the [root README](../README.md#windows-quick-start) in a new folder. It sets up a local Python 3.11 runtime, separate app and ML environments, and a `Start-MDP.cmd` launcher. It uses the bundled model from ML commit `67e4226`.
 
+If a dependency download times out, rerun setup from the same folder. It reuses the source folders, Python environments, and completed package downloads.
+
 Open `Start-MDP.cmd` for later runs. The backend listens on port 8000, ML on 8001, and Streamlit on 8501. The launcher starts the worker after both APIs are ready, opens the dashboard, and prints `Waiting for ESP32 uploads...` until the backend receives data. Choose **Live** in Streamlit. Press Ctrl+C in the launcher window to stop the stack. Service logs are in `mdp/logs/`.
 
 Keep `mdp/.env` and the SQLite database to reuse your device credentials and saved data. Configure the ESP32 once using the advertised backend URL, device ID, and device token. If Windows Firewall prompts for Python, allow it on the private network used by the ESP32. Reserve the computer's LAN IP to keep the advertised device URL stable.

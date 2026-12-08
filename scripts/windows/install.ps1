@@ -31,7 +31,9 @@ function Receive-Source($Uri, $Destination, $Marker) {
 
 function Invoke-Uv {
     & $uv @args
-    if ($LASTEXITCODE -ne 0) { throw "Python setup failed (uv exit code $LASTEXITCODE). Review the error above and rerun setup." }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Python setup failed (uv exit code $LASTEXITCODE). Rerun from the same folder to reuse cached downloads."
+    }
 }
 
 try {
@@ -61,6 +63,10 @@ try {
 
     $env:UV_PYTHON_INSTALL_DIR = Join-Path $tools 'python'
     $env:UV_CACHE_DIR = Join-Path $tools 'cache'
+    # Give large wheels such as PyArrow time to download on slower connections.
+    if (-not $env:UV_HTTP_TIMEOUT) { $env:UV_HTTP_TIMEOUT = '180' }
+    if (-not $env:UV_HTTP_RETRIES) { $env:UV_HTTP_RETRIES = '6' }
+    if (-not $env:UV_CONCURRENT_DOWNLOADS) { $env:UV_CONCURRENT_DOWNLOADS = '3' }
     Write-Host 'Setting up Python 3.11 and installing dependencies...'
     Invoke-Uv python install 3.11 --no-bin
     $appEnv = Join-Path $project '.venv'
