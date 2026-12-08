@@ -86,11 +86,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", help="Backend URL to save on first setup (for example http://192.168.1.50:8000)")
     parser.add_argument("--debug", action="store_true", help="Show detailed backend logs")
+    parser.add_argument("--demo", action="store_true", help="Run the software-only demo")
+    parser.add_argument("--ml-url", help="Use a running ML service in demo mode")
     args = parser.parse_args()
+    if args.ml_url and not args.demo:
+        parser.error("--ml-url requires --demo")
     os.chdir(ROOT)
 
     try:
-        settings = load_settings(args.url)
+        settings = {} if args.demo else load_settings(args.url)
         env_dir = ROOT / ".venv"
         python = env_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         if not python.is_file():
@@ -100,6 +104,11 @@ def main():
              "--quiet", "-r", "backend/requirements.txt"],
             check=True,
         )
+        if args.demo:
+            command = [str(python), "-m", "backend.demo"]
+            if args.ml_url:
+                command.extend(["--ml-url", args.ml_url])
+            return subprocess.call(command)
         print(f"Backend URL: {settings['BACKEND_URL']}")
         print(f"Device ID: {settings['BACKEND_DEVICE_ID']}")
         print(f"Device token: {settings['BACKEND_DEVICE_TOKEN']}", flush=True)

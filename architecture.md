@@ -8,6 +8,7 @@ The ESP32 talks to the backend over HTTP. The backend API is the only process th
 | `backend/contracts.py` | Checks batch fields, rates, sample counts, quality flags, and prediction fields. |
 | `backend/store.py` | Opens SQLite and creates tables for the deployment, sessions, batches, windows, and predictions. |
 | `backend/worker.py` | Fetches monitoring windows, prepares signals, calls ML, and saves the worker's progress. It also has a calibration command. |
+| `backend/demo.py` | Sends synthetic batches through the backend and prints the dashboard response with mock or real ML. |
 | `backend/diagnose.py` | Checks network access, health endpoints, and backend credentials without writing data. |
 | `backend/start.py` | Sets up the Python environment, saves the device credentials and URL, and starts the server on Windows or Linux. |
 | `backend/send_batch.py` | Sends a saved JSON batch over HTTP with retries, useful for checking the ESP upload path. |

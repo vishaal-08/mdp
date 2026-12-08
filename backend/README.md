@@ -95,6 +95,24 @@ curl -fsS "http://127.0.0.1:8000/api/v1/devices/$BACKEND_DEVICE_ID/latest" -H "A
 
 The current upstream model requires EDA. The three-sensor wearable profile saves data and records an explicit skip, keeping the original samples intact. The opt-in `BACKEND_ENABLE_EDA=1` compatibility profile accepts real EDA in `eda_us` with `rates.eda_hz` and `quality.eda`; it is also usable in an isolated synthetic test. No EDA hardware is required to exercise the three-sensor path. The four-channel path maps samples to the existing service’s BVP, ACC, TEMP and EDA inputs and passes through declared rates. Accuracy with MAX30102 ADC units and your device configuration still needs real wearable validation.
 
+## Software-only demo
+
+From the repository root, run:
+
+```powershell
+py backend/start.py --demo
+```
+
+On Linux, replace `py` with `python`. The demo uploads six synthetic batches, saves them in temporary SQLite storage, runs the worker with a fixed mock response, and prints the dashboard's latest reading and prediction. Expect `demo_mode: "mock_ml"`, 72 BPM, and `stress_probability: 0.72`. The demo uses separate credentials and leaves the normal backend settings untouched.
+
+To exercise the actual model, start the ML service from its own checkout on port 8001 with a separate `STRESS_USER_MODELS_DIR` for test baselines. Its checkout includes `models/global_stress_model.joblib`. Then run:
+
+```powershell
+py backend/start.py --demo --ml-url http://127.0.0.1:8001
+```
+
+This sends a three-minute synthetic resting capture for calibration, then scores a separate 60-second monitoring window. Look for `demo_mode: "upstream_ml"` and `latest_prediction.status: "scored"`. The model computes the score from synthetic signals. The demo confirms integration and storage. Wearable accuracy needs real captures.
+
 ## Verify the bridge
 
 Install pytest in the backend environment and run:

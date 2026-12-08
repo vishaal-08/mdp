@@ -23,3 +23,7 @@ py backend/start.py
 On Linux, run `python backend/start.py`. The launcher installs the dependencies and starts the API on port 8000. It prints the backend URL, device ID, and device token. Share those values privately with the ESP teammate.
 
 Keep `.env` to reuse the same settings on restart. Reserve the backend laptop's LAN IP on your router if the ESP32 uses that IP to connect. See [backend setup](backend/README.md) for the ML worker, calibration, and troubleshooting.
+
+## Try it without hardware
+
+From the repository root on Windows, run `py backend/start.py --demo`. On Linux, use `python backend/start.py --demo`. This sends synthetic ESP batches through the backend and prints the dashboard JSON with a clearly labeled mock result. To use the teammate's running model, add `--ml-url http://127.0.0.1:8001`. See the [software-only demo guide](backend/README.md#software-only-demo) for details.

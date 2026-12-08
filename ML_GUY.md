@@ -48,6 +48,10 @@ Your API already returns the fields I need. For `POST /calibrate`, keep the succ
 
 The probability must be a number from 0 to 1, and `is_high_motion` must be `true` or `false`. Your existing response can keep its other fields. I use our agreed threshold to set the stress label, save the result against my window ID in SQLite, and serve it to the dashboard. If you flag high motion, I save a skip. If your API returns its current missing-baseline 404, I save a calibration-required skip. When required samples are missing or noisy, my worker skips before calling ML.
 
+## Try it together without hardware
+
+Once your service is up, I can run `python backend/start.py --demo --ml-url http://127.0.0.1:8001` from my backend checkout. It sends synthetic calibration and monitoring data, then prints what the dashboard would see. Please use a separate `STRESS_USER_MODELS_DIR` for this run because the demo creates a baseline for a new synthetic user. If I leave out `--ml-url`, the backend uses a fixed mock score for a quick check on my side.
+
 ## Quick connection check
 
 From the backend repository on the machine running the worker, run this with the actual ML URL. On Windows, use `py` if needed.
