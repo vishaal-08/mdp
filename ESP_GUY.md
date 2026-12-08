@@ -56,7 +56,7 @@ Scoring with the current ML service needs EDA. Ask the backend owner to enable `
 - `409` means the sequence was reused with a different payload or session metadata changed. `422` means the request failed validation. Fix the request before retrying either.
 - On a timeout, connection failure, `429`, or a server error, retry the same JSON with backoff and jitter. Honor `Retry-After` when supplied. Queue batches locally and keep their original sequences. The backend accepts out-of-order arrivals.
 
-For a four-channel test, record 18 good batches (three minutes) in a resting session marked `calibration`. Share the session UUID with the backend owner, who runs calibration. Start a new `monitoring` session after calibration and send at least six consecutive batches. The dashboard can show sensor summaries as soon as the first batch arrives. See [ML handoff](ML_GUY.md) and [backend setup](backend/README.md).
+For a four-channel test, record 18 good batches (three minutes) in a resting session marked `calibration`. Share the session UUID with the backend owner, who runs calibration. Start a new `monitoring` session after calibration and send at least six consecutive batches. The dashboard can show sensor summaries as soon as the first batch arrives. See [architecture and data flow](architecture.md) and [backend setup](backend/README.md).
 
 ## Check the connection before uploading
 

@@ -1,6 +1,6 @@
 # ESP32 to stress-ML bridge
 
-Start with the [project README](../README.md) for the team handoffs and the [dashboard API guide](../DASHBOARD.md) for response fields.
+See the [architecture and data flow](../architecture.md) for how the services connect.
 
 The ESP32 pushes ten-second JSON batches over HTTP to the backend, directly or through Android. The backend stores immutable batches in SQLite. A separate worker polls the backend for 60-second windows and calls the teammate’s private ML API. The worker submits a prediction or skip to the backend, which stores it with the window ID. The worker and ESP32 never open SQLite.
 
@@ -41,9 +41,15 @@ python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 
 Keep these settings stable across restarts and share only the relevant bearer token with each client. Set `BACKEND_SOURCE=synthetic` with a separate database, IDs and credentials for integration fixtures. The DB binds to its configured identity at startup. For a physical device, use a backend URL reachable from the ESP32 or Android gateway and terminate HTTPS at the backend host or reverse proxy. The loopback URL is only for local tests.
 
-## Start the unmodified ML service and the worker
+## Start the ML service and worker
 
-From the teammate’s checkout and its own Python environment:
+From the repository root, clone the ML service into the ignored local folder if you need a checkout:
+
+```sh
+git clone https://github.com/kshitij-glitch/stress-ml-pipeline.git ml
+```
+
+In the ML checkout, create a separate environment and install its `requirements.txt`. The integration was verified against commit `67e4226`. Run:
 
 ```sh
 export STRESS_USER_MODELS_DIR=/path/to/private/runtime/models
@@ -68,6 +74,12 @@ python -m backend.worker --calibrate WINDOW_ID_0 WINDOW_ID_60 WINDOW_ID_120
 Use `GET /api/v1/ml/windows?purpose=calibration&session_id=SESSION_UUID` with the ML token to find those IDs.
 
 A result with `calibration_required` is stored as a skip for that model version. To process those windows after calibration, start the worker with a new model version and checkpoint.
+
+## Start the dashboard
+
+From `dashboard/`, install `requirements.txt` in a separate Python environment. With the backend running, use that environment to run `python start.py`, then open `http://127.0.0.1:8501`. The launcher reads the dashboard user token from the backend's local `.env`. Sign in for Live mode, or choose Explore demo and switch to Live when ready.
+
+For demo data without a backend, run `python -m streamlit run app.py` from `dashboard/`.
 
 ## Send a batch
 
